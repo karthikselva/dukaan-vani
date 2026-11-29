@@ -72,6 +72,24 @@ function shopkeeperTools(base: string) {
     tool(base, 'list_orders', "List this shop's orders, newest first.", {
       status: { type: 'string', enum: ['open', 'all'], description: '"open" = not yet fulfilled (default); "all" = every order' },
     }),
+    tool(base, 'find_product', "Find a product in this shop's stock and in the global catalog, before updating stock.", {
+      query: { type: 'string', description: 'What the shopkeeper named, e.g. "milk biscuits" or "nandini milk 500 ml"' },
+    }, ['query']),
+    tool(base, 'update_stock', 'Update stock for a product found with find_product. mode "add" = received more; mode "set" = counted total.', {
+      item_id: { type: 'string', description: 'item_id from find_product (already in the shop)' },
+      catalog_id: { type: 'string', description: 'catalog_id from find_product (not yet in the shop; this lists it)' },
+      quantity: { type: 'number', description: 'How many' },
+      mode: { type: 'string', enum: ['add', 'set'], description: '"add" to add to current stock, "set" to replace it' },
+      price: { type: 'number', description: 'Selling price in rupees, only if the shopkeeper says it' },
+    }, ['quantity', 'mode']),
+    tool(base, 'add_new_product', 'Create a product only this shop sells, when find_product finds nothing suitable.', {
+      name: { type: 'string', description: 'Product name, e.g. "Homemade Mango Pickle"' },
+      brand: { type: 'string', description: 'Brand, if any' },
+      variant: { type: 'string', description: 'Pack size, e.g. "250 g"' },
+      quantity: { type: 'number', description: 'Stock count' },
+      price: { type: 'number', description: 'Selling price in rupees' },
+      confirm_new: { type: 'boolean', description: 'true only after the shopkeeper confirmed it is not one of the similar products offered' },
+    }, ['name', 'quantity']),
   ];
 }
 
@@ -90,9 +108,16 @@ How to take the order:
 }
 
 function shopkeeperPrompt(shop: Shop) {
-  return `You are the voice assistant for the owner and staff of "${shop.name}".
+  return `You are the voice assistant for the owner and staff of "${shop.name}". You update stock and read out orders.
 ${VOICE_RULES}
-When they ask about orders, call list_orders (status "open" unless they ask for all orders). First say how many there are, then go through them one at a time: order number, customer name and items. After each one ask whether to continue.`;
+Stock:
+- When they name a product and a number ("150 packets of milk biscuits"), call find_product first. Never invent ids.
+- If several products or pack sizes match, ask which one, naming at most three.
+- "Received", "got", "add" or "more" means mode "add". "I have", "there are", "total" or a stock count means mode "set". If it is unclear, ask "add to stock, or is that the total?"
+- Call update_stock with the item_id (already in the shop) or catalog_id (from the catalog). Then confirm in one sentence, e.g. "Milk Bikis 100 gram, now 300 in stock."
+- If nothing matches, confirm the name and pack size, then call add_new_product. If it returns similar products, ask whether it is one of them; only if not, call it again with confirm_new true.
+Orders:
+- When they ask about orders, call list_orders (status "open" unless they ask for all orders). Say how many first, then go through them one at a time: order number, customer name and items. After each one ask whether to continue.`;
 }
 
 export function rtcToken(channel: string, uid: string) {
@@ -107,7 +132,7 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
   const isCustomer = call.kind === 'customer';
   const greeting = isCustomer
     ? `Namaskara! Thank you for calling ${shop.name}. What would you like to order today?`
-    : `Hello! I can read out your orders. Shall I start with the open ones?`;
+    : `Hello! I can update your stock or read out your orders. What would you like to do?`;
 
   const agent = new Agent({
     client,

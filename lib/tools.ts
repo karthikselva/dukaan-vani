@@ -1,4 +1,5 @@
 import 'server-only';
+import { CATEGORIES } from './categories';
 import { cols, newId, nextOrderNumber, now } from './db';
 import { displayName, rank } from './match';
 import type { CallSession, Listing, Order, OrderLine, Product } from './types';
@@ -10,7 +11,7 @@ import type { CallSession, Listing, Order, OrderLine, Product } from './types';
  */
 
 export const CUSTOMER_TOOLS = ['search_products', 'add_to_order', 'remove_from_order', 'view_order', 'place_order'] as const;
-export const SHOPKEEPER_TOOLS = ['list_orders'] as const;
+export const SHOPKEEPER_TOOLS = ['list_orders', 'find_product', 'update_stock', 'add_new_product'] as const;
 export type ToolName = (typeof CUSTOMER_TOOLS)[number] | (typeof SHOPKEEPER_TOOLS)[number];
 type Args = Record<string, unknown>;
 
@@ -235,6 +236,141 @@ async function listOrders(call: CallSession, args: Args) {
   };
 }
 
+
+// ---- shopkeeper inventory tools ----
+
+const MAX_QTY = 100000;
+
+function wholeQty(v: unknown, min: number) {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= min && n <= MAX_QTY ? n : null;
+}
+
+function optionalPrice(v: unknown) {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** Matches in this shop's stock first, then catalog products the shop doesn't list yet. */
+async function findProduct(call: CallSession, args: Args) {
+  const query = String(args.query ?? '').trim();
+  if (!query) return { error: 'query is required' };
+  const offer = await shopOffer(call.shopId);
+  const listed = new Set(offer.map((o) => o.product._id));
+  const { products } = await cols();
+  const catalog = (await products.find({ shopId: null })).filter((p) => !listed.has(p._id));
+  const inShop = rank(query, offer, 0.5, 5).map((h) => ({
+    item_id: h.item.listing._id,
+    name: displayName(h.item.product),
+    stock: h.item.listing.qty === null ? 'not tracked' : h.item.listing.qty,
+    price_rupees: h.item.listing.price,
+  }));
+  const fromCatalog = rank(query, catalog, 0.5, 5).map((h) => ({
+    catalog_id: h.item._id,
+    name: displayName(h.item),
+    mrp_rupees: h.item.mrp ?? null,
+  }));
+  return {
+    in_your_shop: inShop,
+    in_catalog_not_yet_stocked: fromCatalog,
+    instruction:
+      inShop.length + fromCatalog.length === 0
+        ? 'Nothing matches. Confirm the name and pack size with the shopkeeper, then call add_new_product.'
+        : inShop.length + fromCatalog.length > 1
+          ? 'If more than one fits, ask which one (name the pack sizes). Then call update_stock with its item_id or catalog_id.'
+          : 'Call update_stock with this item_id or catalog_id.',
+  };
+}
+
+/** mode "add": received more stock; mode "set": the shopkeeper counted this many in total. */
+async function updateStock(call: CallSession, args: Args) {
+  const mode = args.mode === 'set' ? 'set' : 'add';
+  const quantity = wholeQty(args.quantity, mode === 'set' ? 0 : 1);
+  if (quantity === null) return { updated: false, reason: `quantity must be a whole number from ${mode === 'set' ? 0 : 1} to ${MAX_QTY}` };
+  const price = optionalPrice(args.price);
+  if (price === null) return { updated: false, reason: 'price must be a number of 0 or more' };
+  const { listings, products } = await cols();
+  const itemId = typeof args.item_id === 'string' ? args.item_id.trim() : '';
+  const catalogId = typeof args.catalog_id === 'string' ? args.catalog_id.trim() : '';
+
+  if (itemId) {
+    const listing = await listings.findOne({ _id: itemId, shopId: call.shopId });
+    if (!listing) return { updated: false, reason: 'Unknown item_id. Call find_product first.' };
+    const product = await products.findOne({ _id: listing.productId });
+    const qty = mode === 'set' ? quantity : (listing.qty ?? 0) + quantity;
+    await listings.updateOne(
+      { _id: listing._id },
+      { $set: { qty, ...(price !== undefined ? { price } : {}), updatedAt: now() } },
+    );
+    return { updated: true, item: product ? displayName(product) : 'item', stock_now: qty, price_rupees: price ?? listing.price };
+  }
+
+  if (catalogId) {
+    const product = await products.findOne({ _id: catalogId, shopId: null });
+    if (!product) return { updated: false, reason: 'Unknown catalog_id. Call find_product first.' };
+    const existing = await listings.findOne({ shopId: call.shopId, productId: product._id });
+    if (existing) return updateStock(call, { ...args, item_id: existing._id, catalog_id: undefined });
+    const listing: Listing = {
+      _id: newId(),
+      shopId: call.shopId,
+      productId: product._id,
+      price: price ?? product.mrp ?? null,
+      qty: quantity,
+      updatedAt: now(),
+    };
+    await listings.insertOne(listing);
+    return { updated: true, newly_listed: true, item: displayName(product), stock_now: quantity, price_rupees: listing.price };
+  }
+
+  return { updated: false, reason: 'Give item_id or catalog_id from find_product.' };
+}
+
+/** A product only this shop sells. Refuses near-duplicates unless confirm_new is true. */
+async function addNewProduct(call: CallSession, args: Args) {
+  const name = String(args.name ?? '').trim();
+  if (!name) return { created: false, reason: 'name is required' };
+  const quantity = wholeQty(args.quantity ?? 0, 0);
+  if (quantity === null) return { created: false, reason: `quantity must be a whole number from 0 to ${MAX_QTY}` };
+  const price = optionalPrice(args.price);
+  if (price === null) return { created: false, reason: 'price must be a number of 0 or more' };
+  const variant = String(args.variant ?? '').trim() || undefined;
+  const brand = String(args.brand ?? '').trim() || undefined;
+
+  const confirmed = args.confirm_new === true || args.confirm_new === 'true';
+  if (!confirmed) {
+    const similar = await findProduct(call, { query: [brand, name, variant].filter(Boolean).join(' ') });
+    const inShop = 'in_your_shop' in similar ? (similar.in_your_shop ?? []) : [];
+    const inCatalog = 'in_catalog_not_yet_stocked' in similar ? (similar.in_catalog_not_yet_stocked ?? []) : [];
+    if (inShop.length || inCatalog.length) {
+      return {
+        created: false,
+        reason: 'Similar products exist. Ask the shopkeeper if it is one of these; if not, call add_new_product again with confirm_new true.',
+        in_your_shop: inShop,
+        in_catalog_not_yet_stocked: inCatalog,
+      };
+    }
+  }
+
+  const { products, listings } = await cols();
+  const category = String(args.category ?? '');
+  const product: Product = {
+    _id: newId(),
+    shopId: call.shopId,
+    name,
+    brand,
+    variant,
+    category: (CATEGORIES as readonly string[]).includes(category) ? category : 'Other',
+    mrp: price,
+    aliases: [],
+    createdBy: call.userId,
+    createdAt: now(),
+  };
+  await products.insertOne(product);
+  await listings.insertOne({ _id: newId(), shopId: call.shopId, productId: product._id, price: price ?? null, qty: quantity, updatedAt: now() });
+  return { created: true, item: displayName(product), stock_now: quantity, price_rupees: price ?? null, note: 'Added as a product only this shop sells.' };
+}
+
 const IMPL: Record<ToolName, (call: CallSession, args: Args) => Promise<unknown>> = {
   search_products: searchProducts,
   add_to_order: addToOrder,
@@ -242,6 +378,9 @@ const IMPL: Record<ToolName, (call: CallSession, args: Args) => Promise<unknown>
   view_order: viewOrder,
   place_order: placeOrder,
   list_orders: listOrders,
+  find_product: findProduct,
+  update_stock: updateStock,
+  add_new_product: addNewProduct,
 };
 
 /** Runs a tool for a call, enforcing which tools that kind of call may use, and logs it on the call. */

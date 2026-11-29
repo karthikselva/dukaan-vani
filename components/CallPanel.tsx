@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CallSession, Order } from '@/lib/types';
 import { Badge, btn, btnGhost, input, rupees } from './ui';
@@ -22,11 +23,19 @@ export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; k
   const [muted, setMuted] = useState(false);
   const [agentLevel, setAgentLevel] = useState(0);
   const rtc = useRef<Rtc | null>(null);
+  const router = useRouter();
+  const seenEvents = useRef(0);
 
   const refresh = useCallback(async (id: string) => {
     const r = await fetch(`/api/call/${id}`, { cache: 'no-store' });
-    if (r.ok) setSnap(await r.json());
-  }, []);
+    if (!r.ok) return;
+    const data: Snapshot = await r.json();
+    setSnap(data);
+    // Shopkeeper tools change stock: re-render the shop page's tables when new ones ran.
+    const changed = data.call.events.slice(seenEvents.current).some((e) => e.tool === 'update_stock' || e.tool === 'add_new_product');
+    seenEvents.current = data.call.events.length;
+    if (changed) router.refresh();
+  }, [router]);
 
   useEffect(() => {
     if (!callId || status !== 'live') return;
@@ -52,6 +61,7 @@ export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; k
       setCallId(data.callId);
       if (m === 'voice') await joinVoice(data);
       setStatus('live');
+      seenEvents.current = 0;
       refresh(data.callId);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -159,7 +169,7 @@ export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; k
         <p className="text-xs text-stone-500">
           {kind === 'customer'
             ? 'Try: “Two packets of Nandini milk and one Parle-G… that’s all, my name is Priya.”'
-            : 'Try: “List my orders.”'}
+            : 'Try: “Received 150 packets of Milk Bikis 100 gram.” or “List my orders.”'}
         </p>
       )}
 
@@ -236,30 +246,97 @@ function CustomerTextControls({ tool, placed }: { tool: (n: string, a: Record<st
   );
 }
 
+type StockMatch = { item_id?: string; catalog_id?: string; name: string; stock?: number | string; price_rupees?: number | null; mrp_rupees?: number | null };
+
 function ShopkeeperTextControls({ tool }: { tool: (n: string, a: Record<string, unknown>) => Promise<Record<string, unknown> | null> }) {
   const [result, setResult] = useState<{ count: number; orders: { order_number: number; customer: string; items: string[]; total: string; status: string }[] } | null>(null);
+  const [query, setQuery] = useState('');
+  const [qty, setQty] = useState(10);
+  const [matches, setMatches] = useState<StockMatch[] | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function find(e: React.FormEvent) {
+    e.preventDefault();
+    const r = await tool('find_product', { query });
+    setMatches([...((r?.in_your_shop as StockMatch[]) ?? []), ...((r?.in_catalog_not_yet_stocked as StockMatch[]) ?? [])]);
+    setMessage(null);
+  }
+
+  async function update(m: StockMatch, mode: 'add' | 'set') {
+    const r = await tool('update_stock', { item_id: m.item_id, catalog_id: m.catalog_id, quantity: qty, mode });
+    setMessage(r?.updated ? `${r.item}: now ${r.stock_now} in stock` : String(r?.reason ?? 'Not updated'));
+    if (r?.updated) setMatches(null);
+  }
+
+  async function addNew() {
+    const r = await tool('add_new_product', { name: query, quantity: qty, confirm_new: true });
+    setMessage(r?.created ? `Added ${r.item} (shop only), ${r.stock_now} in stock` : String(r?.reason ?? 'Not added'));
+    if (r?.created) setMatches(null);
+  }
+
   return (
-    <div className="space-y-3 rounded-lg border border-stone-200 bg-stone-50 p-3">
-      <div className="flex gap-2">
-        <button className={btn} onClick={async () => setResult((await tool('list_orders', { status: 'open' })) as never)}>
-          “List my orders”
-        </button>
-        <button className={btnGhost} onClick={async () => setResult((await tool('list_orders', { status: 'all' })) as never)}>
-          “List all orders”
-        </button>
-      </div>
-      {result && (
-        <div className="text-sm">
-          <p className="mb-1 font-medium">{result.count} orders</p>
-          <ol className="space-y-1">
-            {result.orders.map((o) => (
-              <li key={o.order_number}>
-                #{o.order_number} {o.customer}: {o.items.join(', ')} · {o.total} <Badge>{o.status}</Badge>
+    <div className="space-y-4 rounded-lg border border-stone-200 bg-stone-50 p-3">
+      <div className="space-y-2">
+        <p className="text-xs font-semibold uppercase text-stone-500">Stock</p>
+        <form onSubmit={find} className="flex gap-2">
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Product, e.g. milk biscuits" className={`${input} flex-1`} />
+          <input type="number" min={0} value={qty} onChange={(e) => setQty(Math.max(0, Number(e.target.value)))} className={`${input} w-20`} title="Quantity" />
+          <button className={btnGhost} disabled={!query.trim()}>
+            Find
+          </button>
+        </form>
+        {message && <p className="text-sm text-stone-700">{message}</p>}
+        {matches && (
+          <ul className="space-y-1 text-sm">
+            {matches.map((m) => (
+              <li key={m.item_id ?? m.catalog_id} className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {m.name}{' '}
+                  {m.item_id ? <Badge tone="green">in shop: {String(m.stock)}</Badge> : <Badge>catalog</Badge>}
+                </span>
+                <span className="flex gap-1">
+                  <button className={btnGhost} onClick={() => update(m, 'add')}>
+                    +{qty}
+                  </button>
+                  <button className={btnGhost} onClick={() => update(m, 'set')}>
+                    Set {qty}
+                  </button>
+                </span>
               </li>
             ))}
-          </ol>
+            {query.trim() && (
+              <li>
+                <button className={btnGhost} onClick={addNew}>
+                  Add “{query.trim()}” as a new shop product ({qty})
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+      <div className="space-y-2 border-t border-stone-200 pt-3">
+        <p className="text-xs font-semibold uppercase text-stone-500">Orders</p>
+        <div className="flex gap-2">
+          <button className={btn} onClick={async () => setResult((await tool('list_orders', { status: 'open' })) as never)}>
+            “List my orders”
+          </button>
+          <button className={btnGhost} onClick={async () => setResult((await tool('list_orders', { status: 'all' })) as never)}>
+            “List all orders”
+          </button>
         </div>
-      )}
+        {result && (
+          <div className="text-sm">
+            <p className="mb-1 font-medium">{result.count} orders</p>
+            <ol className="space-y-1">
+              {result.orders.map((o) => (
+                <li key={o.order_number}>
+                  #{o.order_number} {o.customer}: {o.items.join(', ')} · {o.total} <Badge>{o.status}</Badge>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -90,8 +90,8 @@ export default async function ShopPage({
             </ul>
           )}
         </Card>
-        <Card title="Ask for my orders">
-          <p className="mb-3 text-sm text-stone-600">Say “list my orders”; the shop assistant reads them out.</p>
+        <Card title="Shop assistant">
+          <p className="mb-3 text-sm text-stone-600">Update stock (“received 150 packets of milk biscuits”) or say “list my orders”.</p>
           <CallPanel shopId={id} kind="shopkeeper" voiceConfigured={voice} />
         </Card>
       </div>
