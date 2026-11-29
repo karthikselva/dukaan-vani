@@ -2,6 +2,7 @@ import 'server-only';
 import { Agent, AgoraClient, Area, DeepgramSTT, ExpiresIn, generateConvoAIToken, MiniMaxTTS, OpenAI, OpenAITTS, SarvamSTT, SarvamTTS, type LlmTool } from 'agora-agents';
 import { RtcRole, RtcTokenBuilder } from 'agora-token';
 import { GREETINGS, language, LANGUAGES, type Language, type LanguageOption } from './languages';
+import { GOODBYE_WORD } from './hangup';
 import type { CallSession, Shop } from './types';
 
 const sarvamKey = () => process.env.NEXT_SARVAM_API_KEY?.trim() || null;
@@ -16,6 +17,13 @@ export function isVoiceLanguageAvailable(code: string) {
   return voiceLanguageOptions().some((l) => l.code === code && l.available);
 }
 
+/**
+ * Never speak text in ( ) or [ ] (Agora skip_patterns 3 and 4). The model sometimes
+ * writes a tool call out as words, e.g. `(Calling end_call with reason "done")`,
+ * and the voice read it to the caller. The transcript still keeps the full text.
+ */
+const SKIP_BRACKETS = [3, 4];
+
 /** Speech-to-text and voice for a call language (see lib/languages.ts). */
 function speechFor(lang: Language) {
   const key = sarvamKey();
@@ -23,16 +31,16 @@ function speechFor(lang: Language) {
     return {
       stt: new SarvamSTT({ apiKey: key, language: lang.sarvam }),
       // Pin the model: speakers are per model, and an unknown one (e.g. v2's 'anushka' on the v3 default) gives a 400 and a silent agent.
-      tts: new SarvamTTS({ key, model: 'bulbul:v3', speaker: 'priya', targetLanguageCode: lang.sarvam }),
+      tts: new SarvamTTS({ key, model: 'bulbul:v3', speaker: 'priya', targetLanguageCode: lang.sarvam, skipPatterns: SKIP_BRACKETS }),
     };
   }
   if (lang.code === 'hi') {
     // Agora-managed: Deepgram's multilingual model copes with Hindi-English mixing; tts-1 speaks Hindi.
-    return { stt: new DeepgramSTT({ model: 'nova-3', language: 'multi' }), tts: new OpenAITTS({ model: 'tts-1', voice: 'nova' }) };
+    return { stt: new DeepgramSTT({ model: 'nova-3', language: 'multi' }), tts: new OpenAITTS({ model: 'tts-1', voice: 'nova', skipPatterns: SKIP_BRACKETS }) };
   }
   return {
     stt: new DeepgramSTT({ model: 'nova-3', language: 'en' }),
-    tts: new MiniMaxTTS({ model: 'speech_2_6_turbo', voiceId: 'English_captivating_female1' }),
+    tts: new MiniMaxTTS({ model: 'speech_2_6_turbo', voiceId: 'English_captivating_female1', skipPatterns: SKIP_BRACKETS }),
   };
 }
 
@@ -191,7 +199,19 @@ function shopkeeperTools(base: string) {
   ];
 }
 
-const VOICE_RULES = `This is a phone call. Reply in one or two short sentences, ask one question at a time, never use lists, markdown or emoji. Say prices as "rupees".`;
+/**
+ * The line hangs up when the server hears a goodbye (lib/hangup.ts), so the agent
+ * only has to say the goodbye word; there is no hang-up tool to call.
+ */
+function hangupRules(lang: Language) {
+  const word = GOODBYE_WORD[lang.code];
+  return `Ending the call:
+- The line hangs up by itself as soon as you say "${word}" or the caller says goodbye. So say "${word}" only when the conversation is over, and end that reply with it.
+- It is over when the order is placed and you have given the order number, or when they say they don't want anything.
+- Never say "${word}" earlier, for example while they are still ordering or before place_order when they wanted to order.`;
+}
+
+const VOICE_RULES = `This is a phone call. Reply in one or two short sentences, ask one question at a time, never use lists, markdown, emoji or brackets. Say prices as "rupees". Never mention tools, tool names or what you are calling; just use them.`;
 
 function customerPrompt(shop: Shop, lang: Language) {
   return `You take phone orders for "${shop.name}", a neighbourhood kirana shop${shop.address ? ` at ${shop.address}` : ''}.
@@ -212,7 +232,8 @@ How to take the order:
 Finishing:
 - When they say that's all, call view_order and read the order back.
 - If they are verified and credit_available_rupees is a number that covers the total, ask "Shall I put it on your account?" and pass use_credit true if yes. Otherwise it is pay on delivery.
-- Call place_order, tell them the order number, thank them and say goodbye.`;
+- Call place_order, then in one reply tell them the order number and thank them, ending with the goodbye word below.
+${hangupRules(lang)}`;
 }
 
 function shopkeeperPrompt(shop: Shop, lang: Language) {
@@ -233,7 +254,8 @@ Orders and packing:
 End of day:
 - "How did we do today?": call daily_summary and give orders, value, fulfilled versus pending.
 - "What did people ask for that we don't have?": call top_missed_items.
-- "Who are my top customers?": call top_customers; also mention regulars who stopped ordering.`;
+- "Who are my top customers?": call top_customers; also mention regulars who stopped ordering.
+${hangupRules(lang)}`;
 }
 
 export function rtcToken(channel: string, uid: string) {

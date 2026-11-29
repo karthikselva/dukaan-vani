@@ -60,6 +60,8 @@ export function CustomerCall({
   async function place() {
     const r = await call.tool('place_order', { customer_name: name, use_credit: useCredit });
     if (!r?.placed) say({ from: 'shop', body: String(r?.reason ?? 'Not placed') });
+    // A text call has no agent to hang up, so placing the order ends it (then the order screen shows).
+    else await call.end();
   }
 
   return (
@@ -68,7 +70,8 @@ export function CustomerCall({
         {strip}
         {call.error && <Notice tone="red">{call.error}</Notice>}
 
-        {order ? (
+        {/* The order screen only once the call is over; while on the call, a badge shows it was placed. */}
+        {order && !onCall ? (
           <Panel className="p-6 text-center">
             <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-emerald-100 text-2xl text-emerald-700">✓</div>
             <p className="mt-3 text-lg font-semibold">Order #{order.number} placed</p>
@@ -99,6 +102,7 @@ export function CustomerCall({
               ) : (
                 snap?.call.customerId && <Badge tone="green">✓ verified</Badge>
               )}
+              {order && <Badge tone="green">Order #{order.number} placed</Badge>}
               <span className="ml-auto flex gap-2">
                 {mode === 'voice' && status === 'live' && (
                   <button className={`${btnGhost} py-1`} onClick={call.toggleMute}>
