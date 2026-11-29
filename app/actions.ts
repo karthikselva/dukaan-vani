@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { clearSession, ensureUser, loginAs, normalizeEmail, requireShopAdmin, requireSuperAdmin, requireUser } from '@/lib/auth';
 import { CATEGORIES } from '@/lib/categories';
+import { language } from '@/lib/languages';
 import { cols, isId, newId, now, SEED } from '@/lib/db';
 import { cancelOrder, confirmOrder, fulfilOrder } from '@/lib/orders';
 import { isStrongEnough, normalizePhrase, phraseMatches } from '@/lib/phrase';
@@ -264,7 +265,7 @@ export async function addCustomer(f: FormData) {
     phrase,
     creditLimit: optionalNumber(f, 'creditLimit', path),
     balance: 0,
-    language: 'en',
+    language: language(str(f, 'language')).code,
     ...(email ? { email: normalizeEmail(email) } : {}),
     createdAt: now(),
   });
@@ -277,6 +278,50 @@ export async function updateCustomerCredit(f: FormData) {
   const path = `/shops/${shopId}`;
   await (await cols()).customers.updateOne({ _id: str(f, 'customerId'), shopId }, { $set: { creditLimit: optionalNumber(f, 'creditLimit', path) } });
   revalidatePath(path);
+}
+
+export async function updateCustomerLanguage(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  await (await cols()).customers.updateOne({ _id: str(f, 'customerId'), shopId }, { $set: { language: language(str(f, 'language')).code } });
+  revalidatePath(`/shops/${shopId}`);
+}
+
+const PHRASE_A = ['blue', 'green', 'golden', 'silver', 'orange', 'purple', 'red', 'white', 'yellow', 'pink'];
+const PHRASE_B = ['mango', 'parrot', 'lotus', 'kite', 'coconut', 'peacock', 'tiffin', 'rickshaw', 'banyan', 'jasmine'];
+
+/**
+ * Testing helper on /call: registers the logged-in persona as a customer of
+ * the shop with a random two-word phrase (no credit). In real use the
+ * shopkeeper adds customers on the shop page.
+ */
+export async function registerAtShop(f: FormData) {
+  const user = await requireUser();
+  const shopId = str(f, 'shopId');
+  if (!isId(shopId)) return;
+  const path = `/call?shop=${shopId}`;
+  const { customers, shops } = await cols();
+  if (!(await shops.findOne({ _id: shopId }))) fail('/call', 'Shop not found');
+  if (await customers.findOne({ shopId, email: user.email })) redirect(path);
+  const taken = (await customers.find({ shopId })).map((c) => c.phrase);
+  let phrase = '';
+  for (let i = 0; i < 50 && !phrase; i++) {
+    const p = `${PHRASE_A[Math.floor(Math.random() * PHRASE_A.length)]} ${PHRASE_B[Math.floor(Math.random() * PHRASE_B.length)]}`;
+    if (!taken.some((t) => phraseMatches(t, p) || phraseMatches(p, t))) phrase = p;
+  }
+  if (!phrase) fail(path, 'Could not pick a free phrase; ask the shopkeeper to add you');
+  await customers.insertOne({
+    _id: newId(),
+    shopId,
+    name: user.name.replace(/\s*\(.*\)\s*$/, ''),
+    phrase,
+    creditLimit: null,
+    balance: 0,
+    language: 'en',
+    email: user.email,
+    createdAt: now(),
+  });
+  redirect(path);
 }
 
 /** Customer paid some of what they owe. */

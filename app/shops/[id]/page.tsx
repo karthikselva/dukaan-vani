@@ -13,7 +13,7 @@ import { AnalyticsCard } from '@/components/shop/AnalyticsCard';
 import { CustomersCard } from '@/components/shop/CustomersCard';
 import { OrdersCard } from '@/components/shop/OrdersCard';
 import { Badge, btn, btnDanger, btnGhost, Card, ErrorBanner, input, rupees, StockBadge } from '@/components/ui';
-import { agoraConfig } from '@/lib/agent';
+import { agoraConfig, voiceLanguageOptions } from '@/lib/agent';
 import { requireShopAdmin } from '@/lib/auth';
 import { cols } from '@/lib/db';
 import { displayName, rank } from '@/lib/match';
@@ -66,7 +66,7 @@ export default async function ShopPage({
           <p className="mb-3 text-sm text-stone-600">
             Say “received 150 packets of milk biscuits”, “list my orders” (then “packed” after each), or “how did we do today?”.
           </p>
-          <CallPanel shopId={id} kind="shopkeeper" voiceConfigured={voice} />
+          <CallPanel shopId={id} kind="shopkeeper" voiceConfigured={voice} languages={voiceLanguageOptions()} />
         </Card>
       </div>
 

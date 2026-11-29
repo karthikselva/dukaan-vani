@@ -1,7 +1,45 @@
 import 'server-only';
-import { Agent, AgoraClient, Area, DeepgramSTT, ExpiresIn, generateConvoAIToken, MiniMaxTTS, OpenAI, type LlmTool } from 'agora-agents';
+import { Agent, AgoraClient, Area, DeepgramSTT, ExpiresIn, generateConvoAIToken, MiniMaxTTS, OpenAI, OpenAITTS, SarvamSTT, SarvamTTS, type LlmTool } from 'agora-agents';
 import { RtcRole, RtcTokenBuilder } from 'agora-token';
+import { GREETINGS, language, LANGUAGES, type Language, type LanguageOption } from './languages';
 import type { CallSession, Shop } from './types';
+
+const sarvamKey = () => process.env.NEXT_SARVAM_API_KEY?.trim() || null;
+
+/** Languages for the picker; non-keyless ones need a Sarvam key. */
+export function voiceLanguageOptions(): LanguageOption[] {
+  const sarvam = Boolean(sarvamKey());
+  return LANGUAGES.map(({ code, name, native, keyless }) => ({ code, name, native, available: keyless || sarvam }));
+}
+
+export function isVoiceLanguageAvailable(code: string) {
+  return voiceLanguageOptions().some((l) => l.code === code && l.available);
+}
+
+/** Speech-to-text and voice for a call language (see lib/languages.ts). */
+function speechFor(lang: Language) {
+  const key = sarvamKey();
+  if (key && lang.code !== 'en') {
+    return {
+      stt: new SarvamSTT({ apiKey: key, language: lang.sarvam }),
+      tts: new SarvamTTS({ key, speaker: 'anushka', targetLanguageCode: lang.sarvam }),
+    };
+  }
+  if (lang.code === 'hi') {
+    // Agora-managed: Deepgram's multilingual model copes with Hindi-English mixing; tts-1 speaks Hindi.
+    return { stt: new DeepgramSTT({ model: 'nova-3', language: 'multi' }), tts: new OpenAITTS({ model: 'tts-1', voice: 'nova' }) };
+  }
+  return {
+    stt: new DeepgramSTT({ model: 'nova-3', language: 'en' }),
+    tts: new MiniMaxTTS({ model: 'speech_2_6_turbo', voiceId: 'English_captivating_female1' }),
+  };
+}
+
+function languageRule(lang: Language) {
+  if (lang.code === 'en') return 'Speak English. If the caller switches to another language, reply briefly in English.';
+  return `Speak only ${lang.name} (${lang.native}). Product and brand names can stay as they are. Say numbers and prices in ${lang.name}.
+Tool arguments must be in English or romanised words, never in ${lang.name} script: e.g. search "milk" or "doodh", and pass a secret phrase as it sounds in English letters ("blue mango").`;
+}
 
 /**
  * Voice calls run on Agora Conversational AI (same pipeline as my-nextjs-demo:
@@ -120,9 +158,10 @@ function shopkeeperTools(base: string) {
 
 const VOICE_RULES = `This is a phone call. Reply in one or two short sentences, ask one question at a time, never use lists, markdown or emoji. Say prices as "rupees".`;
 
-function customerPrompt(shop: Shop) {
+function customerPrompt(shop: Shop, lang: Language) {
   return `You take phone orders for "${shop.name}", a neighbourhood kirana shop${shop.address ? ` at ${shop.address}` : ''}.
 ${VOICE_RULES}
+${languageRule(lang)}
 Who is calling:
 - The greeting asks for their secret phrase. When they say one, call verify_customer with exactly what they said.
 - If verified, greet them by name and offer their usual items from the result.
@@ -139,9 +178,10 @@ Finishing:
 - Call place_order, tell them the order number, thank them and say goodbye.`;
 }
 
-function shopkeeperPrompt(shop: Shop) {
+function shopkeeperPrompt(shop: Shop, lang: Language) {
   return `You are the voice assistant for the owner and staff of "${shop.name}". You help with stock, packing orders and the day's numbers.
 ${VOICE_RULES}
+${languageRule(lang)}
 Stock:
 - When they name a product and a number ("150 packets of milk biscuits"), call find_product first. Never invent ids.
 - If several products or pack sizes match, ask which one, naming at most three.
@@ -169,13 +209,13 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
   const { appId, appCertificate } = agoraConfig();
   const client = new AgoraClient({ area: Area.US, appId: appId!, appCertificate: appCertificate! });
   const isCustomer = call.kind === 'customer';
-  const greeting = isCustomer
-    ? `Namaskara! Thank you for calling ${shop.name}. Please tell me your secret phrase, or just tell me what you need.`
-    : `Hello! I can update stock, go through your orders for packing, or tell you how today went. What would you like?`;
+  const lang = language(call.language);
+  const greeting = GREETINGS[lang.code][isCustomer ? 'customer' : 'shopkeeper'].replace('{shop}', shop.name);
+  const { stt, tts } = speechFor(lang);
 
   const agent = new Agent({
     client,
-    instructions: isCustomer ? customerPrompt(shop) : shopkeeperPrompt(shop),
+    instructions: isCustomer ? customerPrompt(shop, lang) : shopkeeperPrompt(shop, lang),
     greeting,
     failureMessage: 'Sorry, one moment please.',
     maxHistory: 50,
@@ -189,7 +229,7 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
     advancedFeatures: { enable_rtm: true, enable_tools: true },
     parameters: { audio_scenario: 'chorus', data_channel: 'rtm', enable_error_message: true },
   })
-    .withStt(new DeepgramSTT({ model: 'nova-3', language: 'en' }))
+    .withStt(stt)
     .withLlm(
       new OpenAI({
         model: 'gpt-4o-mini',
@@ -201,7 +241,7 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
         templateVariables: { call_auth: `Bearer ${call.token}` },
       }),
     )
-    .withTts(new MiniMaxTTS({ model: 'speech_2_6_turbo', voiceId: 'English_captivating_female1' }));
+    .withTts(tts);
 
   const session = agent.createSession({
     channel: call.channel!,

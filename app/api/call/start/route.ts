@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { agoraConfig, publicBaseUrl, rtcToken, startAgent } from '@/lib/agent';
+import { agoraConfig, isVoiceLanguageAvailable, publicBaseUrl, rtcToken, startAgent } from '@/lib/agent';
+import { language } from '@/lib/languages';
 import { canManageShop, currentUser } from '@/lib/auth';
 import { newCallToken } from '@/lib/calls';
 import { cols, isId, newId, now } from '@/lib/db';
@@ -17,6 +18,10 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const kind = body.kind === 'shopkeeper' ? 'shopkeeper' : 'customer';
   const mode = body.mode === 'voice' ? 'voice' : 'text';
+  const lang = language(body.language);
+  if (mode === 'voice' && !isVoiceLanguageAvailable(lang.code)) {
+    return NextResponse.json({ error: `${lang.name} needs NEXT_SARVAM_API_KEY (Sarvam speech) on the server.` }, { status: 400 });
+  }
   if (!isId(body.shopId)) return NextResponse.json({ error: 'shopId is required' }, { status: 400 });
 
   const { shops, calls } = await cols();
@@ -43,6 +48,7 @@ export async function POST(req: NextRequest) {
     shopId: shop._id,
     kind,
     mode,
+    language: lang.code,
     userId: user._id,
     cart: [],
     events: [],

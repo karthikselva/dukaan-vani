@@ -20,12 +20,16 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     return <ErrorBanner error="Simulated login is disabled in production. Set ALLOW_SIMULATED_LOGIN=true to enable it." />;
   }
 
-  const { users, shops, members } = await cols();
-  const [allUsers, allShops, allMembers] = await Promise.all([
+  const { users, shops, members, customers: customerRecords } = await cols();
+  const [allUsers, allShops, allMembers, records] = await Promise.all([
     users.find({}, { sort: { name: 1 } }),
     shops.find({}, { sort: { name: 1 } }),
     members.find({}, { sort: { role: -1, email: 1 } }),
+    customerRecords.find({}),
   ]);
+  const shopName = new Map(allShops.map((s) => [s._id, s.name]));
+  const phrasesFor = (email: string) =>
+    records.filter((r) => r.email === email).map((r) => `${shopName.get(r.shopId) ?? 'a shop'}: “${r.phrase}”`);
   const memberEmails = new Set(allMembers.map((m) => m.email));
   const superAdmins = allUsers.filter((u) => u.isSuperAdmin);
   const customers = allUsers.filter((u) => !u.isSuperAdmin && !memberEmails.has(u.email));
@@ -122,7 +126,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             {customers.map((u) => (
               <li key={u._id}>
                 <a href={loginUrl({ user: u._id, next: '/call' })} className={btnRow}>
-                  <span>{u.name}</span>
+                  <span>
+                    {u.name}
+                    <span className="block text-xs font-normal text-stone-500">
+                      {phrasesFor(u.email).join(' · ') || 'No secret phrase at any shop yet'}
+                    </span>
+                  </span>
                   <span className="text-xs text-stone-500">{u.email}</span>
                 </a>
               </li>

@@ -25,6 +25,7 @@ To use the shared services, copy `env.example` to `.env.local` and fill it in.
 | `NEXT_PUBLIC_AGORA_APP_ID`, `NEXT_AGORA_APP_CERTIFICATE` | Voice calls |
 | `PUBLIC_BASE_URL` | Voice calls: a public https URL for this app, because Agora's cloud calls our tool routes. Locally: `npx cloudflared tunnel --url http://localhost:3000` |
 | `SESSION_SECRET` | Required in production; a dev default is used otherwise |
+| `NEXT_SARVAM_API_KEY` | Voice calls in Kannada, Tamil, Telugu, Marathi, Bengali |
 
 Reset local data: stop the server and delete `.data/`.
 
@@ -49,10 +50,27 @@ back. To add seed data, add it to `seed/*.json` and a new version step.
   product (never enters the global catalog), set price and stock (blank =
   not tracked), add/remove admins, see orders, "List my orders" by voice/text.
 - **Customer**: `/call`. Pick a shop, then Simulate call (voice or text).
-  The right-hand card shows your secret phrase if you're a customer there.
+  The call card shows your secret phrase if you're a registered customer of
+  that shop (✓ on the shop chip); "Register me here (testing)" gives you one.
 
 Voice calls show a live transcript (from Agora's conversation history), the
 tool calls, and the order as it builds.
+
+## Call languages
+
+Pick the language next to **Simulate call (voice)**; a customer's saved
+language (Customers card) is preselected.
+
+| Language | Speech | Needs |
+| --- | --- | --- |
+| English | Deepgram nova-3 + MiniMax | nothing extra |
+| Hindi | Deepgram nova-3 `multi` (copes with Hinglish) + OpenAI tts-1 | nothing extra |
+| Kannada, Tamil, Telugu, Marathi, Bengali | Sarvam STT + Sarvam TTS | `NEXT_SARVAM_API_KEY` |
+
+With a Sarvam key, Hindi uses Sarvam too. The agent speaks the chosen
+language but passes tool arguments romanised ("doodh", "blue mango"), so
+catalog aliases and secret phrases keep matching. Greetings are in
+`lib/languages.ts`.
 
 ## Caller identity and credit
 
@@ -114,7 +132,6 @@ seed/*.json     seed data (source of truth; edit directly)
 
 ## Not built yet
 
-- Languages other than English (needs `NEXT_SARVAM_API_KEY` / `NEXT_MURF_API_KEY`)
 - Auto-simulate (an LLM playing callers) needs an LLM key callable from the server
 - Real phone via the ESP32 XIAO bridge; on-device Wi-Fi setup
 - Real sign-in (simulated persona login until production)

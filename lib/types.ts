@@ -110,6 +110,8 @@ export interface CallSession extends Doc {
   customerId?: string;
   verifyAttempts?: number;
   mode: 'voice' | 'text';
+  /** Call language code (lib/languages.ts); voice only. */
+  language?: string;
   userId: string;
   channel?: string;
   agentId?: string;

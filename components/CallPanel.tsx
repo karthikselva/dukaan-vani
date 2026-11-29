@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { LanguageOption } from '@/lib/languages';
 import type { CallSession, Order } from '@/lib/types';
 import { Badge, btn, btnGhost, input, rupees } from './ui';
 
@@ -18,7 +19,20 @@ type Rtc = { leave: () => Promise<void>; mic: { setMuted: (m: boolean) => Promis
  * the buttons below call the same tools the voice agent uses. Either way the
  * cart, placed order and tool log come from the server.
  */
-export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; kind: 'customer' | 'shopkeeper'; voiceConfigured: boolean }) {
+export function CallPanel({
+  shopId,
+  kind,
+  voiceConfigured,
+  languages,
+  defaultLanguage = 'en',
+}: {
+  shopId: string;
+  kind: 'customer' | 'shopkeeper';
+  voiceConfigured: boolean;
+  languages: LanguageOption[];
+  defaultLanguage?: string;
+}) {
+  const [lang, setLang] = useState(languages.some((l) => l.code === defaultLanguage && l.available) ? defaultLanguage : 'en');
   const [callId, setCallId] = useState<string | null>(null);
   const [mode, setMode] = useState<'voice' | 'text'>('text');
   const [status, setStatus] = useState<'idle' | 'starting' | 'live' | 'ended'>('idle');
@@ -58,7 +72,7 @@ export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; k
       const r = await fetch('/api/call/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shopId, kind, mode: m }),
+        body: JSON.stringify({ shopId, kind, mode: m, language: lang }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error ?? 'Could not start the call');
@@ -129,7 +143,22 @@ export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; k
       {error && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
       {status === 'idle' || status === 'ended' ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={lang}
+            onChange={(e) => setLang(e.target.value)}
+            className={input}
+            aria-label="Call language"
+            title="Language the agent listens and speaks in"
+            disabled={!voiceConfigured}
+          >
+            {languages.map((l) => (
+              <option key={l.code} value={l.code} disabled={!l.available}>
+                {l.native === l.name ? l.name : `${l.native} · ${l.name}`}
+                {l.available ? '' : ' (needs Sarvam key)'}
+              </option>
+            ))}
+          </select>
           <button className={btn} onClick={() => start('voice')} disabled={!voiceConfigured} title={voiceConfigured ? '' : 'Needs Agora credentials in .env.local'}>
             🎙 Simulate call (voice)
           </button>
