@@ -43,3 +43,46 @@ export function StockBadge({ qty }: { qty: number | null }) {
 }
 
 export const rupees = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `₹${n.toLocaleString('en-IN')}`);
+
+export const btnSm = 'inline-flex items-center justify-center gap-1 rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-stone-100 disabled:opacity-50';
+export const menuItem = 'block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-stone-100';
+
+/** Two to three initials for an avatar. */
+export const initials = (name: string) =>
+  name
+    .replace(/\(.*?\)/g, ' ')
+    .split(/\s+/)
+    .filter((w) => /^\p{L}/u.test(w))
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('') || '?';
+
+/** Round filter chip; `on` is the selected one. Works as a link or a button. */
+export const chip = (on: boolean) =>
+  `inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1 text-sm ${on ? 'bg-stone-900 text-white' : 'border border-stone-300 bg-white text-stone-700 hover:bg-stone-100'}`;
+
+/**
+ * A "⋯" menu for secondary and destructive row actions. Built on <details>,
+ * so it needs no client JS; it closes on the next render after an action.
+ */
+export function MoreMenu({ children, label = 'More actions', wide = false }: { children: ReactNode; label?: string; wide?: boolean }) {
+  return (
+    <details className="relative">
+      <summary
+        aria-label={label}
+        title={label}
+        className="grid h-7 w-7 cursor-pointer list-none place-items-center rounded-md text-stone-500 hover:bg-stone-100 [&::-webkit-details-marker]:hidden"
+      >
+        ⋯
+      </summary>
+      <div className={`absolute right-0 top-8 z-20 rounded-xl border border-stone-200 bg-white p-1.5 text-sm shadow-lg ${wide ? 'w-72' : 'w-48'}`}>
+        {children}
+      </div>
+    </details>
+  );
+}
+
+/** Plain white panel used across the redesigned pages (lighter than Card, no title row). */
+export function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`rounded-xl border border-stone-200 bg-white shadow-sm ${className}`}>{children}</div>;
+}

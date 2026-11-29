@@ -1,33 +1,27 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import {
-  addListingFromCatalog,
-  addShopAdmin,
-  createShopProduct,
-  removeListing,
-  removeShopAdmin,
-  updateListing,
-} from '../../actions';
-import { CallPanel } from '@/components/CallPanel';
-import { ProductFields } from '@/components/ProductFields';
-import { AnalyticsCard } from '@/components/shop/AnalyticsCard';
-import { CustomersCard } from '@/components/shop/CustomersCard';
-import { OrdersCard } from '@/components/shop/OrdersCard';
-import { Badge, btn, btnDanger, btnGhost, Card, ErrorBanner, input, rupees, StockBadge } from '@/components/ui';
-import { agoraConfig, voiceLanguageOptions } from '@/lib/agent';
+import { OpenAssistantButton } from '@/components/shop/Assistant';
+import { CustomersTab } from '@/components/shop/CustomersTab';
+import { InsightsTab } from '@/components/shop/InsightsTab';
+import { OrdersTab, type OrdersView } from '@/components/shop/OrdersTab';
+import { SettingsTab } from '@/components/shop/SettingsTab';
+import { LOW_STOCK, StockTab, type AddMode, type StockShow } from '@/components/shop/StockTab';
+import { Badge, ErrorBanner } from '@/components/ui';
 import { requireShopAdmin } from '@/lib/auth';
 import { cols } from '@/lib/db';
-import { displayName, rank } from '@/lib/match';
+import { rank } from '@/lib/match';
 
-export default async function ShopPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; q?: string }>;
-}) {
+const TABS = ['orders', 'stock', 'customers', 'insights', 'settings'] as const;
+type Tab = (typeof TABS)[number];
+type Search = { tab?: string; error?: string; q?: string; add?: string; f?: string; show?: string; view?: string };
+
+/** One shop, five tabs. The tab lives in the URL so server-action errors return to it. */
+export default async function ShopPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
   const { id } = await params;
   await requireShopAdmin(id);
-  const { error, q } = await searchParams;
+  const sp = await searchParams;
+  const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? '') ? (sp.tab as Tab) : 'orders';
+
   const { shops, members, products, listings, orders, customers, misses } = await cols();
   const shop = await shops.findOne({ _id: id });
   if (!shop) notFound();
@@ -46,141 +40,78 @@ export default async function ShopPage({
     .filter((r) => r.p)
     .sort((a, b) => a.p.category.localeCompare(b.p.category) || a.p.name.localeCompare(b.p.name));
 
-  // Catalog picker: global products not yet listed here.
-  const listedIds = new Set(ls.map((l) => l.productId));
-  const globals = (await products.find({ shopId: null })).filter((p) => !listedIds.has(p._id));
-  const picks = q ? rank(q, globals, 0.5, 8).map((r) => r.item) : [];
-  const voice = agoraConfig().configured;
+  // URL helpers: `href` builds a link on this page; `back` is where an action error returns.
+  const href = (p: Record<string, string>) => {
+    const qs = new URLSearchParams(Object.entries(p).filter(([k, v]) => v && !(k === 'tab' && v === 'orders')));
+    return `/shops/${id}${qs.size ? `?${qs}` : ''}`;
+  };
+  const { error, ...rest } = sp;
+  void error;
+  const back = href(Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v === 'string')) as Record<string, string>);
+
+  const openCount = allOrders.filter((o) => o.status === 'placed' || o.status === 'confirmed').length;
+  const outCount = ls.filter((l) => l.qty !== null && l.qty <= 0).length;
+  const lowCount = ls.filter((l) => l.qty !== null && l.qty > 0 && l.qty <= LOW_STOCK).length;
+  const tabLabel: Record<Tab, React.ReactNode> = {
+    orders: <>Orders {openCount > 0 && <Badge tone="amber">{openCount}</Badge>}</>,
+    stock: <>Stock {outCount > 0 ? <Badge tone="red">{outCount} out</Badge> : lowCount > 0 && <Badge tone="amber">{lowCount} low</Badge>}</>,
+    customers: <>Customers {shopCustomers.length > 0 && <span className="text-xs text-stone-400">{shopCustomers.length}</span>}</>,
+    insights: 'Insights',
+    settings: 'Settings',
+  };
+
+  let stockProps = null;
+  if (tab === 'stock') {
+    const add: AddMode = sp.add === 'catalog' || sp.add === 'own' ? sp.add : null;
+    const q = add === 'catalog' ? (sp.q ?? '').trim() : '';
+    const listedIds = new Set(ls.map((l) => l.productId));
+    const picks = q ? rank(q, (await products.find({ shopId: null })).filter((p) => !listedIds.has(p._id)), 0.5, 8).map((r) => r.item) : [];
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const show: StockShow = sp.show === 'low' || sp.show === 'untracked' ? sp.show : 'all';
+    stockProps = { picks, q, add, show, misses: shopMisses.filter((m) => m.at >= weekAgo), filter: sp.f ?? '' };
+  }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">{shop.name}</h1>
-        <p className="text-sm text-stone-600">{shop.address}</p>
-      </div>
-      <ErrorBanner error={error} />
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-        <OrdersCard shopId={id} orders={allOrders} />
-        <Card title="Shop assistant">
-          <p className="mb-3 text-sm text-stone-600">
-            Say “received 150 packets of milk biscuits”, “list my orders” (then “packed” after each), or “how did we do today?”.
+    <div className="pb-20 sm:pb-0">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">{shop.name}</h1>
+          <p className="text-sm text-stone-500">
+            {shop.address && `${shop.address} · `}
+            <Link href={href({ tab: 'settings' })} className={shop.creditEnabled ? 'text-emerald-700' : 'text-stone-500'}>
+              Credit {shop.creditEnabled ? 'on' : 'off'}
+            </Link>
           </p>
-          <CallPanel shopId={id} kind="shopkeeper" voiceConfigured={voice} languages={voiceLanguageOptions()} />
-        </Card>
+        </div>
+        <OpenAssistantButton />
       </div>
 
-      <AnalyticsCard orders={allOrders} misses={shopMisses} />
-      <CustomersCard shop={shop} customers={shopCustomers} />
-
-      <Card title={`Inventory (${rows.length})`}>
-        {rows.length === 0 ? (
-          <p className="text-sm text-stone-500">Nothing listed yet. Calls will still take orders, marked “availability not checked”.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-stone-500">
-                <tr>
-                  <th className="py-2">Product</th>
-                  <th>Source</th>
-                  <th>Stock</th>
-                  <th>Price ₹ · Qty (blank = not tracked)</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {rows.map(({ l, p }) => (
-                  <tr key={l._id}>
-                    <td className="py-2">
-                      <div className="font-medium">{displayName(p)}</div>
-                      <div className="text-xs text-stone-500">{p.category}</div>
-                    </td>
-                    <td>{p.shopId ? <Badge tone="amber">shop only</Badge> : <Badge>catalog</Badge>}</td>
-                    <td>
-                      <StockBadge qty={l.qty} />
-                    </td>
-                    <td>
-                      <form action={updateListing} className="flex gap-1">
-                        <input type="hidden" name="shopId" value={id} />
-                        <input type="hidden" name="listingId" value={l._id} />
-                        <input name="price" type="number" min="0" step="0.5" defaultValue={l.price ?? ''} className={`${input} w-20`} />
-                        <input name="qty" type="number" min="0" step="1" defaultValue={l.qty ?? ''} className={`${input} w-20`} />
-                        <button className={btnGhost}>Save</button>
-                      </form>
-                    </td>
-                    <td className="text-right">
-                      <form action={removeListing}>
-                        <input type="hidden" name="shopId" value={id} />
-                        <input type="hidden" name="listingId" value={l._id} />
-                        <button className={btnDanger}>Remove</button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Add from the global catalog">
-          <form className="mb-3 flex gap-2">
-            <input name="q" defaultValue={q} placeholder="Search, e.g. milk, atta, haalu" className={`${input} flex-1`} />
-            <button className={btnGhost}>Search</button>
-          </form>
-          {q && picks.length === 0 && (
-            <p className="text-sm text-stone-500">Not in the catalog. Add it as your own product on the right.</p>
-          )}
-          <ul className="divide-y divide-stone-100">
-            {picks.map((p) => (
-              <li key={p._id} className="py-2">
-                <form action={addListingFromCatalog} className="flex flex-wrap items-center gap-2 text-sm">
-                  <input type="hidden" name="shopId" value={id} />
-                  <input type="hidden" name="productId" value={p._id} />
-                  <span className="flex-1 font-medium">
-                    {displayName(p)} <span className="text-stone-400">{rupees(p.mrp)}</span>
-                  </span>
-                  <input name="price" type="number" min="0" step="0.5" placeholder="₹" className={`${input} w-20`} />
-                  <input name="qty" type="number" min="0" step="1" placeholder="qty" className={`${input} w-20`} />
-                  <button className={btn}>Add</button>
-                </form>
-              </li>
-            ))}
-          </ul>
-        </Card>
-        <Card title="Add your own product">
-          <p className="mb-3 text-xs text-stone-500">Only this shop sees it; it does not go into the global catalog.</p>
-          <form action={createShopProduct} className="space-y-3">
-            <input type="hidden" name="shopId" value={id} />
-            <ProductFields withStock />
-            <button className={btn}>Add product</button>
-          </form>
-        </Card>
-      </div>
-
-      <Card title="Shop admins">
-        <ul className="mb-4 divide-y divide-stone-100 text-sm">
-          {admins.map((m) => (
-            <li key={m._id} className="flex items-center justify-between py-2">
-              <span>
-                {m.email} <Badge>{m.role}</Badge>
-              </span>
-              <form action={removeShopAdmin}>
-                <input type="hidden" name="shopId" value={id} />
-                <input type="hidden" name="memberId" value={m._id} />
-                <button className={btnDanger}>Remove</button>
-              </form>
-            </li>
+      <div className="sticky top-0 z-10 -mx-4 mt-4 overflow-x-auto border-b border-stone-200 bg-stone-50/95 px-4 backdrop-blur">
+        <nav role="tablist" aria-label="Shop sections" className="flex gap-5 text-sm font-medium text-stone-500">
+          {TABS.map((t) => (
+            <Link
+              key={t}
+              href={href({ tab: t })}
+              role="tab"
+              aria-selected={tab === t}
+              className={`-mb-px flex items-center gap-1 whitespace-nowrap border-b-2 py-3 ${tab === t ? 'border-emerald-700 text-emerald-800' : 'border-transparent hover:text-stone-700'}`}
+            >
+              {tabLabel[t]}
+            </Link>
           ))}
-        </ul>
-        <form action={addShopAdmin} className="flex gap-2">
-          <input type="hidden" name="shopId" value={id} />
-          <input name="email" type="email" required placeholder="admin@email.com" className={`${input} flex-1`} />
-          <button className={btn}>Add admin</button>
-        </form>
-        <p className="mt-2 text-xs text-stone-500">They get access when they sign in with that email.</p>
-      </Card>
+        </nav>
+      </div>
+
+      <div className="pt-5">
+        <ErrorBanner error={sp.error} />
+        {tab === 'orders' && (
+          <OrdersTab shopId={id} orders={allOrders} view={(['today', 'all'].includes(sp.view ?? '') ? sp.view : 'open') as OrdersView} href={href} back={back} />
+        )}
+        {tab === 'stock' && stockProps && <StockTab shopId={id} rows={rows} href={href} back={back} {...stockProps} />}
+        {tab === 'customers' && <CustomersTab shop={shop} customers={shopCustomers} back={back} />}
+        {tab === 'insights' && <InsightsTab orders={allOrders} misses={shopMisses} href={href} />}
+        {tab === 'settings' && <SettingsTab shop={shop} admins={admins} back={back} />}
+      </div>
     </div>
   );
 }

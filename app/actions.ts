@@ -17,6 +17,17 @@ function fail(path: string, message: string): never {
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 
+/**
+ * Where an error sends the user: the page they posted from (a hidden `back`
+ * field, e.g. "/shops/x?tab=stock") when it is under `base`, else `base`.
+ * Keeps the shop tab or catalog selection the user was on.
+ */
+function back(f: FormData, base: string) {
+  const b = str(f, 'back');
+  return b === base || b.startsWith(`${base}?`) ? b : base;
+}
+const shopPath = (f: FormData, shopId: string) => back(f, `/shops/${shopId}`);
+
 /** "" -> null (not tracked / not set); otherwise a non-negative number. */
 function optionalNumber(f: FormData, k: string, path: string): number | null {
   const raw = str(f, k);
@@ -81,16 +92,28 @@ export async function createCustomer(f: FormData) {
 
 export async function createGlobalProduct(f: FormData) {
   const user = await requireSuperAdmin();
-  const p = productFromForm(f, '/admin/catalog');
+  const p = productFromForm(f, back(f, '/admin/catalog'));
   await (await cols()).products.insertOne({ _id: newId(), shopId: null, ...p, createdBy: user._id, createdAt: now() });
   revalidatePath('/admin/catalog');
+}
+
+/** Edit a global product in place; shops that list it see the change at once. */
+export async function updateGlobalProduct(f: FormData) {
+  await requireSuperAdmin();
+  const id = str(f, 'productId');
+  const p = productFromForm(f, back(f, '/admin/catalog'));
+  // Blank brand/size/MRP clear the old value (undefined is dropped on save).
+  await (await cols()).products.updateOne({ _id: id, shopId: null }, { $set: p });
+  revalidatePath('/admin/catalog');
+  // Back to the product's details (drop "edit=1").
+  redirect(back(f, '/admin/catalog').replace(/([?&])edit=1(&|$)/, (_, a: string, b: string) => (b ? a : '')));
 }
 
 export async function deleteGlobalProduct(f: FormData) {
   await requireSuperAdmin();
   const id = str(f, 'productId');
   const { products, listings } = await cols();
-  if ((await listings.count({ productId: id })) > 0) fail('/admin/catalog', 'A shop lists this product; remove it from those shops first.');
+  if ((await listings.count({ productId: id })) > 0) fail(back(f, '/admin/catalog'), 'A shop lists this product; remove it from those shops first.');
   await products.deleteOne({ _id: id, shopId: null });
   revalidatePath('/admin/catalog');
 }
@@ -121,7 +144,7 @@ export async function addShopAdmin(f: FormData) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
   const email = normalizeEmail(str(f, 'email'));
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(path, 'Enter a valid email');
   try {
     await (await cols()).members.insertOne({ _id: newId(), shopId, email, role: 'admin', addedAt: now() });
@@ -129,7 +152,7 @@ export async function addShopAdmin(f: FormData) {
     if (e instanceof DuplicateKeyError) fail(path, `${email} is already an admin here`);
     throw e;
   }
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
 
 export async function removeShopAdmin(f: FormData) {
@@ -138,7 +161,7 @@ export async function removeShopAdmin(f: FormData) {
   const { members } = await cols();
   const member = await members.findOne({ _id: str(f, 'memberId'), shopId });
   if (!member) return;
-  if (member.role === 'owner' && (await members.count({ shopId, role: 'owner' })) <= 1) fail(`/shops/${shopId}`, 'A shop needs at least one owner');
+  if (member.role === 'owner' && (await members.count({ shopId, role: 'owner' })) <= 1) fail(shopPath(f, shopId), 'A shop needs at least one owner');
   await members.deleteOne({ _id: member._id });
   revalidatePath(`/shops/${shopId}`);
 }
@@ -148,7 +171,7 @@ export async function removeShopAdmin(f: FormData) {
 export async function addListingFromCatalog(f: FormData) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   const { products, listings } = await cols();
   const product = await products.findOne({ _id: str(f, 'productId') });
   if (!product || (product.shopId !== null && product.shopId !== shopId)) fail(path, 'Product not found');
@@ -165,14 +188,14 @@ export async function addListingFromCatalog(f: FormData) {
     if (e instanceof DuplicateKeyError) fail(path, 'Already in your inventory');
     throw e;
   }
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
 
 /** A product only this shop sells. It stays out of the global catalog. */
 export async function createShopProduct(f: FormData) {
   const shopId = str(f, 'shopId');
   const user = await requireShopAdmin(shopId);
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   const p = productFromForm(f, path);
   const { products, listings } = await cols();
   const productId = newId();
@@ -185,18 +208,18 @@ export async function createShopProduct(f: FormData) {
     qty: optionalNumber(f, 'qty', path),
     updatedAt: now(),
   });
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
 
 export async function updateListing(f: FormData) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   await (await cols()).listings.updateOne(
     { _id: str(f, 'listingId'), shopId },
     { $set: { price: optionalNumber(f, 'price', path), qty: optionalNumber(f, 'qty', path), updatedAt: now() } },
   );
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
 
 export async function removeListing(f: FormData) {
@@ -219,7 +242,7 @@ async function orderAction(f: FormData, run: typeof fulfilOrder) {
   const orderId = str(f, 'orderId');
   if (!isId(orderId)) return;
   const r = await run(shopId, { orderId });
-  if (!r.ok) fail(`/shops/${shopId}`, r.reason);
+  if (!r.ok) fail(shopPath(f, shopId), r.reason);
   revalidatePath(`/shops/${shopId}`);
 }
 
@@ -248,7 +271,7 @@ export async function setCreditEnabled(f: FormData) {
 export async function addCustomer(f: FormData) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   const name = str(f, 'name');
   const rawPhrase = str(f, 'phrase');
   if (!name) fail(path, 'Customer name is required');
@@ -269,15 +292,15 @@ export async function addCustomer(f: FormData) {
     ...(email ? { email: normalizeEmail(email) } : {}),
     createdAt: now(),
   });
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
 
 export async function updateCustomerCredit(f: FormData) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   await (await cols()).customers.updateOne({ _id: str(f, 'customerId'), shopId }, { $set: { creditLimit: optionalNumber(f, 'creditLimit', path) } });
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
 
 export async function updateCustomerLanguage(f: FormData) {
@@ -328,24 +351,24 @@ export async function registerAtShop(f: FormData) {
 export async function recordPayment(f: FormData) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   const amount = optionalNumber(f, 'amount', path);
   if (!amount) fail(path, 'Enter the amount received');
   const { customers } = await cols();
   const c = await customers.findOne({ _id: str(f, 'customerId'), shopId });
   if (!c) return;
   await customers.updateOne({ _id: c._id }, { $set: { balance: Math.max(0, c.balance - amount) } });
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
 
 export async function removeCustomer(f: FormData) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
-  const path = `/shops/${shopId}`;
+  const path = shopPath(f, shopId);
   const { customers } = await cols();
   const c = await customers.findOne({ _id: str(f, 'customerId'), shopId });
   if (!c) return;
   if (c.balance > 0) fail(path, `${c.name} still owes ₹${c.balance}; record the payment first`);
   await customers.deleteOne({ _id: c._id });
-  revalidatePath(path);
+  revalidatePath(`/shops/${shopId}`);
 }
