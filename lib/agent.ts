@@ -22,7 +22,8 @@ function speechFor(lang: Language) {
   if (key && lang.code !== 'en') {
     return {
       stt: new SarvamSTT({ apiKey: key, language: lang.sarvam }),
-      tts: new SarvamTTS({ key, speaker: 'anushka', targetLanguageCode: lang.sarvam }),
+      // Pin the model: speakers are per model, and an unknown one (e.g. v2's 'anushka' on the v3 default) gives a 400 and a silent agent.
+      tts: new SarvamTTS({ key, model: 'bulbul:v3', speaker: 'priya', targetLanguageCode: lang.sarvam }),
     };
   }
   if (lang.code === 'hi') {
