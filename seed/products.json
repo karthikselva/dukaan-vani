@@ -1,0 +1,631 @@
+[
+  {
+    "_id": "dc7547c4168f5ad6adaa4b8f",
+    "shopId": null,
+    "name": "Toned Milk",
+    "brand": "Nandini",
+    "variant": "500 ml",
+    "category": "Milk, curd & bread",
+    "mrp": 24,
+    "aliases": [
+      "doodh",
+      "haalu",
+      "milk packet"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "f71a2bdcc5438f98f0190a5c",
+    "shopId": null,
+    "name": "Toned Milk",
+    "brand": "Nandini",
+    "variant": "1 L",
+    "category": "Milk, curd & bread",
+    "mrp": 46,
+    "aliases": [
+      "doodh",
+      "haalu"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "f9c10115a3fef268d7d19984",
+    "shopId": null,
+    "name": "Curd",
+    "brand": "Nandini",
+    "variant": "500 g",
+    "category": "Milk, curd & bread",
+    "mrp": 30,
+    "aliases": [
+      "dahi",
+      "mosaru",
+      "thayir"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "7cd4cc2acb26f9fd1e669f96",
+    "shopId": null,
+    "name": "Butter",
+    "brand": "Amul",
+    "variant": "100 g",
+    "category": "Milk, curd & bread",
+    "mrp": 58,
+    "aliases": [
+      "makhan",
+      "benne"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "50ba2e167ab672210f049e3b",
+    "shopId": null,
+    "name": "Paneer",
+    "brand": "Amul",
+    "variant": "200 g",
+    "category": "Milk, curd & bread",
+    "mrp": 90,
+    "aliases": [
+      "cottage cheese"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "f1d51db071e2f7a310038199",
+    "shopId": null,
+    "name": "Sandwich Bread",
+    "brand": "Modern",
+    "variant": "400 g",
+    "category": "Milk, curd & bread",
+    "mrp": 45,
+    "aliases": [
+      "bread",
+      "double roti"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "e0ba5465380f7af1183c91c4",
+    "shopId": null,
+    "name": "Eggs",
+    "variant": "6 pcs",
+    "category": "Milk, curd & bread",
+    "mrp": 42,
+    "aliases": [
+      "anda",
+      "motte",
+      "egg tray"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "b0732b0dce5dde4ea4479ada",
+    "shopId": null,
+    "name": "Onion",
+    "variant": "1 kg",
+    "category": "Fruits & vegetables",
+    "mrp": 40,
+    "aliases": [
+      "pyaz",
+      "eerulli",
+      "vengayam"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "43a7f53e610bb5813ae4f699",
+    "shopId": null,
+    "name": "Tomato",
+    "variant": "1 kg",
+    "category": "Fruits & vegetables",
+    "mrp": 30,
+    "aliases": [
+      "tamatar",
+      "tomato hannu",
+      "thakkali"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "72339879e813fadad81949bc",
+    "shopId": null,
+    "name": "Potato",
+    "variant": "1 kg",
+    "category": "Fruits & vegetables",
+    "mrp": 35,
+    "aliases": [
+      "aloo",
+      "alugadde",
+      "urulai"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "c84bfaeca5505bcd3cc9e8b8",
+    "shopId": null,
+    "name": "Banana",
+    "variant": "1 dozen",
+    "category": "Fruits & vegetables",
+    "mrp": 60,
+    "aliases": [
+      "kela",
+      "balehannu",
+      "vazhaipazham"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "98952f52e3e4d4a094d40528",
+    "shopId": null,
+    "name": "Sona Masoori Rice",
+    "brand": "India Gate",
+    "variant": "5 kg",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 420,
+    "aliases": [
+      "chawal",
+      "akki",
+      "arisi"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "f5f4b16d4bed38f9abf00bf1",
+    "shopId": null,
+    "name": "Whole Wheat Atta",
+    "brand": "Aashirvaad",
+    "variant": "5 kg",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 290,
+    "aliases": [
+      "atta",
+      "godhi hittu",
+      "wheat flour"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "71e25b4188d9761c20a05a12",
+    "shopId": null,
+    "name": "Whole Wheat Atta",
+    "brand": "Aashirvaad",
+    "variant": "1 kg",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 68,
+    "aliases": [
+      "atta",
+      "godhi hittu",
+      "wheat flour"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "5ee9eeabc3f520293495fa16",
+    "shopId": null,
+    "name": "Toor Dal",
+    "brand": "Tata Sampann",
+    "variant": "1 kg",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 180,
+    "aliases": [
+      "arhar dal",
+      "togari bele",
+      "thuvaram paruppu"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "76111fa8d649647edc900915",
+    "shopId": null,
+    "name": "Sunflower Oil",
+    "brand": "Fortune",
+    "variant": "1 L",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 150,
+    "aliases": [
+      "tel",
+      "enne",
+      "cooking oil"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "715ee263ba1e3b7d0e838f56",
+    "shopId": null,
+    "name": "Iodised Salt",
+    "brand": "Tata",
+    "variant": "1 kg",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 28,
+    "aliases": [
+      "namak",
+      "uppu"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "6c4b3a1338ed23443d529214",
+    "shopId": null,
+    "name": "Sugar",
+    "variant": "1 kg",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 48,
+    "aliases": [
+      "cheeni",
+      "sakkare",
+      "sakkarai"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "47cc46e4262e973e9df2d908",
+    "shopId": null,
+    "name": "Rava Idli Mix",
+    "brand": "MTR",
+    "variant": "500 g",
+    "category": "Rice, atta, dal & oil",
+    "mrp": 120,
+    "aliases": [
+      "idli mix"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "ef1e6b0881401498ef981ff8",
+    "shopId": null,
+    "name": "Parle-G Biscuits",
+    "brand": "Parle",
+    "variant": "250 g",
+    "category": "Snacks & drinks",
+    "mrp": 25,
+    "aliases": [
+      "parle g",
+      "glucose biscuit"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "60e878ae0812caf9e14f1bdd",
+    "shopId": null,
+    "name": "Marie Gold",
+    "brand": "Britannia",
+    "variant": "250 g",
+    "category": "Snacks & drinks",
+    "mrp": 40,
+    "aliases": [
+      "marie biscuit"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "3c8f2346cb4b4fe55ac3200c",
+    "shopId": null,
+    "name": "Good Day Butter Cookies",
+    "brand": "Britannia",
+    "variant": "200 g",
+    "category": "Snacks & drinks",
+    "mrp": 40,
+    "aliases": [
+      "good day biscuit"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "b7a2af5ba485e33d8bc3d8e6",
+    "shopId": null,
+    "name": "Milk Bikis",
+    "brand": "Britannia",
+    "variant": "100 g",
+    "category": "Snacks & drinks",
+    "mrp": 10,
+    "aliases": [
+      "milk biscuit"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "53977b82541afe575ee9b253",
+    "shopId": null,
+    "name": "Milk Bikis",
+    "brand": "Britannia",
+    "variant": "200 g",
+    "category": "Snacks & drinks",
+    "mrp": 20,
+    "aliases": [
+      "milk biscuit"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "1ec55a30490b08555b3d3d3f",
+    "shopId": null,
+    "name": "Classic Salted Chips",
+    "brand": "Lay's",
+    "variant": "52 g",
+    "category": "Snacks & drinks",
+    "mrp": 20,
+    "aliases": [
+      "lays",
+      "chips"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "cedef9f5db7b8e76bca5c8b7",
+    "shopId": null,
+    "name": "Aloo Bhujia",
+    "brand": "Haldiram",
+    "variant": "200 g",
+    "category": "Snacks & drinks",
+    "mrp": 55,
+    "aliases": [
+      "bhujia",
+      "namkeen"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "c1360386aacd9b1953e9f2ac",
+    "shopId": null,
+    "name": "Maggi Noodles",
+    "brand": "Nestle",
+    "variant": "70 g",
+    "category": "Snacks & drinks",
+    "mrp": 14,
+    "aliases": [
+      "maggi",
+      "noodles"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "8a71ac24841a68049b27a40d",
+    "shopId": null,
+    "name": "Red Label Tea",
+    "brand": "Brooke Bond",
+    "variant": "250 g",
+    "category": "Snacks & drinks",
+    "mrp": 140,
+    "aliases": [
+      "chai patti",
+      "tea powder"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "c1f5295f2bb645df058ed3d2",
+    "shopId": null,
+    "name": "Filter Coffee Powder",
+    "brand": "Bru",
+    "variant": "200 g",
+    "category": "Snacks & drinks",
+    "mrp": 160,
+    "aliases": [
+      "coffee",
+      "kaapi"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "d35769e74a1f9f82f1cd49d9",
+    "shopId": null,
+    "name": "Coca-Cola",
+    "brand": "Coca-Cola",
+    "variant": "750 ml",
+    "category": "Snacks & drinks",
+    "mrp": 40,
+    "aliases": [
+      "coke",
+      "cold drink"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "f0ad4076915f9c36dd0e5e3e",
+    "shopId": null,
+    "name": "Detergent Powder",
+    "brand": "Surf Excel",
+    "variant": "1 kg",
+    "category": "Cleaning & household",
+    "mrp": 140,
+    "aliases": [
+      "surf",
+      "washing powder"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "0127f613884697e31fee34ca",
+    "shopId": null,
+    "name": "Dishwash Bar",
+    "brand": "Vim",
+    "variant": "200 g",
+    "category": "Cleaning & household",
+    "mrp": 20,
+    "aliases": [
+      "vim bar",
+      "bartan sabun"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "77749f766a14190a6013f7b5",
+    "shopId": null,
+    "name": "Floor Cleaner",
+    "brand": "Lizol",
+    "variant": "500 ml",
+    "category": "Cleaning & household",
+    "mrp": 110,
+    "aliases": [
+      "phenyl"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "e93d254c43ade8a6718f19f6",
+    "shopId": null,
+    "name": "Agarbatti",
+    "brand": "Cycle",
+    "variant": "1 pack",
+    "category": "Other",
+    "mrp": 50,
+    "aliases": [
+      "incense sticks",
+      "oodubatti"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "1be8252b4fa100cf443caeef",
+    "shopId": null,
+    "name": "Bath Soap",
+    "brand": "Lux",
+    "variant": "100 g",
+    "category": "Personal care",
+    "mrp": 35,
+    "aliases": [
+      "soap",
+      "sabun"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "4877d5a776af3e71740004b2",
+    "shopId": null,
+    "name": "Toothpaste",
+    "brand": "Colgate",
+    "variant": "150 g",
+    "category": "Personal care",
+    "mrp": 95,
+    "aliases": [
+      "paste",
+      "colgate"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "7883e88f57c46d5f538c59a9",
+    "shopId": null,
+    "name": "Coconut Hair Oil",
+    "brand": "Parachute",
+    "variant": "200 ml",
+    "category": "Personal care",
+    "mrp": 90,
+    "aliases": [
+      "coconut oil",
+      "thengina enne"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "eaac7d98826faa4834b703bd",
+    "shopId": null,
+    "name": "Shampoo Sachet",
+    "brand": "Clinic Plus",
+    "variant": "6 ml",
+    "category": "Personal care",
+    "mrp": 2,
+    "aliases": [
+      "shampoo"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "218f6268f280cd5d6fe4e31d",
+    "shopId": null,
+    "name": "Baby Diapers",
+    "brand": "Pampers",
+    "variant": "M 20 pcs",
+    "category": "Baby care",
+    "mrp": 399,
+    "aliases": [
+      "diaper",
+      "nappy"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "36635009442892c91855c9f0",
+    "shopId": null,
+    "name": "Cerelac Wheat",
+    "brand": "Nestle",
+    "variant": "300 g",
+    "category": "Baby care",
+    "mrp": 260,
+    "aliases": [
+      "cerelac",
+      "baby food"
+    ],
+    "createdBy": "fcbb9328345d8d7fbac6406f",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "1ae4eabeaba70bf19f2a76b4",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "name": "Homemade Mango Pickle",
+    "variant": "250 g",
+    "category": "Other",
+    "mrp": 120,
+    "aliases": [
+      "avakaya",
+      "mavinakai uppinakai",
+      "pickle"
+    ],
+    "createdBy": "b592c9ef7114ec9f03d32fa4",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "36dc2fd4fcf5ff7b9c67cc67",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "name": "Jasmine Flowers",
+    "variant": "1 mola",
+    "category": "Other",
+    "mrp": 40,
+    "aliases": [
+      "mallige",
+      "malli poo",
+      "flowers"
+    ],
+    "createdBy": "1e8b9fad7f0a6e97c051d8d2",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  }
+]

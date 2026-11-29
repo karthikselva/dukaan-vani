@@ -1,0 +1,217 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { clearSession, ensureUser, loginAs, normalizeEmail, requireShopAdmin, requireSuperAdmin, requireUser } from '@/lib/auth';
+import { CATEGORIES } from '@/lib/categories';
+import { cols, isId, newId, now, SEED } from '@/lib/db';
+import { DuplicateKeyError } from '@/lib/store/store';
+import type { Product } from '@/lib/types';
+
+function fail(path: string, message: string): never {
+  redirect(`${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(message)}`);
+}
+
+const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
+
+/** "" -> null (not tracked / not set); otherwise a non-negative number. */
+function optionalNumber(f: FormData, k: string, path: string): number | null {
+  const raw = str(f, k);
+  if (raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) fail(path, `${k} must be a number of 0 or more`);
+  return n;
+}
+
+function productFromForm(f: FormData, path: string): Pick<Product, 'name' | 'brand' | 'variant' | 'category' | 'mrp' | 'aliases'> {
+  const name = str(f, 'name');
+  if (!name) fail(path, 'Product name is required');
+  const category = str(f, 'category');
+  return {
+    name,
+    brand: str(f, 'brand') || undefined,
+    variant: str(f, 'variant') || undefined,
+    category: (CATEGORIES as readonly string[]).includes(category) ? category : 'Other',
+    mrp: optionalNumber(f, 'mrp', path) ?? undefined,
+    aliases: str(f, 'aliases').split(',').map((a) => a.trim()).filter(Boolean),
+  };
+}
+
+// ---- simulated login ----
+
+export async function logoutAction() {
+  await clearSession();
+  redirect('/login');
+}
+
+/** Shopkeeper onboarding: creates the owner (if new) and the shop, then logs in as the owner. */
+export async function onboardShop(f: FormData) {
+  const name = str(f, 'name');
+  if (!name) fail('/login?as=shopkeeper', 'Shop name is required');
+  let ownerId: string;
+  let ownerEmail: string;
+  try {
+    const owner = await ensureUser(str(f, 'ownerEmail'), str(f, 'ownerName'));
+    ownerId = owner._id;
+    ownerEmail = owner.email;
+  } catch (e) {
+    fail('/login?as=shopkeeper', e instanceof Error ? e.message : 'Invalid owner');
+  }
+  const { shops, members } = await cols();
+  const shopId = newId();
+  await shops.insertOne({ _id: shopId, name, address: str(f, 'address') || undefined, createdBy: ownerId, createdAt: now() });
+  await members.insertOne({ _id: newId(), shopId, email: ownerEmail, role: 'owner', addedAt: now() });
+  await loginAs(ownerId);
+  redirect(`/shops/${shopId}`);
+}
+
+export async function createCustomer(f: FormData) {
+  const name = str(f, 'name');
+  if (!name) fail('/login?as=customer', 'Name is required');
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '') || 'customer';
+  const user = await ensureUser(`${slug}.${newId().slice(-6)}@customers.dukaanvani.local`, name);
+  await loginAs(user._id);
+  redirect('/call');
+}
+
+// ---- super admin: global catalog ----
+
+export async function createGlobalProduct(f: FormData) {
+  const user = await requireSuperAdmin();
+  const p = productFromForm(f, '/admin/catalog');
+  await (await cols()).products.insertOne({ _id: newId(), shopId: null, ...p, createdBy: user._id, createdAt: now() });
+  revalidatePath('/admin/catalog');
+}
+
+export async function deleteGlobalProduct(f: FormData) {
+  await requireSuperAdmin();
+  const id = str(f, 'productId');
+  const { products, listings } = await cols();
+  if ((await listings.count({ productId: id })) > 0) fail('/admin/catalog', 'A shop lists this product; remove it from those shops first.');
+  await products.deleteOne({ _id: id, shopId: null });
+  revalidatePath('/admin/catalog');
+}
+
+/** Adds any seed/products.json global products that are missing (matched by id). */
+export async function importSeedCatalog() {
+  await requireSuperAdmin();
+  const { products } = await cols();
+  const have = new Set((await products.find({ shopId: null })).map((p) => p._id));
+  await products.insertMany(SEED.products.filter((p) => p.shopId === null && !have.has(p._id)));
+  revalidatePath('/admin/catalog');
+}
+
+// ---- shops & admins ----
+
+export async function createShop(f: FormData) {
+  const user = await requireUser();
+  const name = str(f, 'name');
+  if (!name) fail('/shops', 'Shop name is required');
+  const { shops, members } = await cols();
+  const shopId = newId();
+  await shops.insertOne({ _id: shopId, name, address: str(f, 'address') || undefined, createdBy: user._id, createdAt: now() });
+  await members.insertOne({ _id: newId(), shopId, email: user.email, role: 'owner', addedAt: now() });
+  redirect(`/shops/${shopId}`);
+}
+
+export async function addShopAdmin(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const email = normalizeEmail(str(f, 'email'));
+  const path = `/shops/${shopId}`;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(path, 'Enter a valid email');
+  try {
+    await (await cols()).members.insertOne({ _id: newId(), shopId, email, role: 'admin', addedAt: now() });
+  } catch (e) {
+    if (e instanceof DuplicateKeyError) fail(path, `${email} is already an admin here`);
+    throw e;
+  }
+  revalidatePath(path);
+}
+
+export async function removeShopAdmin(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const { members } = await cols();
+  const member = await members.findOne({ _id: str(f, 'memberId'), shopId });
+  if (!member) return;
+  if (member.role === 'owner' && (await members.count({ shopId, role: 'owner' })) <= 1) fail(`/shops/${shopId}`, 'A shop needs at least one owner');
+  await members.deleteOne({ _id: member._id });
+  revalidatePath(`/shops/${shopId}`);
+}
+
+// ---- shop inventory ----
+
+export async function addListingFromCatalog(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const path = `/shops/${shopId}`;
+  const { products, listings } = await cols();
+  const product = await products.findOne({ _id: str(f, 'productId') });
+  if (!product || (product.shopId !== null && product.shopId !== shopId)) fail(path, 'Product not found');
+  try {
+    await listings.insertOne({
+      _id: newId(),
+      shopId,
+      productId: product._id,
+      price: optionalNumber(f, 'price', path) ?? product.mrp ?? null,
+      qty: optionalNumber(f, 'qty', path),
+      updatedAt: now(),
+    });
+  } catch (e) {
+    if (e instanceof DuplicateKeyError) fail(path, 'Already in your inventory');
+    throw e;
+  }
+  revalidatePath(path);
+}
+
+/** A product only this shop sells. It stays out of the global catalog. */
+export async function createShopProduct(f: FormData) {
+  const shopId = str(f, 'shopId');
+  const user = await requireShopAdmin(shopId);
+  const path = `/shops/${shopId}`;
+  const p = productFromForm(f, path);
+  const { products, listings } = await cols();
+  const productId = newId();
+  await products.insertOne({ _id: productId, shopId, ...p, createdBy: user._id, createdAt: now() });
+  await listings.insertOne({
+    _id: newId(),
+    shopId,
+    productId,
+    price: optionalNumber(f, 'price', path) ?? p.mrp ?? null,
+    qty: optionalNumber(f, 'qty', path),
+    updatedAt: now(),
+  });
+  revalidatePath(path);
+}
+
+export async function updateListing(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const path = `/shops/${shopId}`;
+  await (await cols()).listings.updateOne(
+    { _id: str(f, 'listingId'), shopId },
+    { $set: { price: optionalNumber(f, 'price', path), qty: optionalNumber(f, 'qty', path), updatedAt: now() } },
+  );
+  revalidatePath(path);
+}
+
+export async function removeListing(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const { listings, products } = await cols();
+  const listing = await listings.findOne({ _id: str(f, 'listingId'), shopId });
+  if (!listing) return;
+  await listings.deleteOne({ _id: listing._id });
+  // A shop-only product has no use once delisted.
+  await products.deleteOne({ _id: listing.productId, shopId });
+  revalidatePath(`/shops/${shopId}`);
+}
+
+export async function markFulfilled(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const orderId = str(f, 'orderId');
+  if (isId(orderId)) await (await cols()).orders.updateOne({ _id: orderId, shopId }, { $set: { status: 'fulfilled' } });
+  revalidatePath(`/shops/${shopId}`);
+}

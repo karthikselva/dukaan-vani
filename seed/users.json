@@ -1,0 +1,65 @@
+[
+  {
+    "_id": "fcbb9328345d8d7fbac6406f",
+    "email": "admin@dukaanvani.local",
+    "name": "Asha (super admin)",
+    "isSuperAdmin": true,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "b592c9ef7114ec9f03d32fa4",
+    "email": "ravi@dukaanvani.local",
+    "name": "Ravi Kumar",
+    "isSuperAdmin": false,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "f23ce88eebe9530f6d417ffb",
+    "email": "suresh@dukaanvani.local",
+    "name": "Suresh (Ravi Stores admin)",
+    "isSuperAdmin": false,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "1e8b9fad7f0a6e97c051d8d2",
+    "email": "meena@dukaanvani.local",
+    "name": "Meena Iyer",
+    "isSuperAdmin": false,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "e09e970f733a50b42ecfe91a",
+    "email": "caller@dukaanvani.local",
+    "name": "Priya (customer)",
+    "isSuperAdmin": false,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "4aefbf5af41aa7fde4e0362d",
+    "email": "ops@dukaanvani.local",
+    "name": "Vikram (super admin)",
+    "isSuperAdmin": true,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "1efd7aa3fefdf9f9a9d0c246",
+    "email": "arjun@dukaanvani.local",
+    "name": "Arjun (customer)",
+    "isSuperAdmin": false,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "8d879d542197e29f87d63a7f",
+    "email": "fatima@dukaanvani.local",
+    "name": "Fatima (customer)",
+    "isSuperAdmin": false,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "9f448d7a41143c8e14cd691f",
+    "email": "lakshmamma@dukaanvani.local",
+    "name": "Lakshmamma (customer)",
+    "isSuperAdmin": false,
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  }
+]

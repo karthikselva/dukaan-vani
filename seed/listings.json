@@ -1,0 +1,298 @@
+[
+  {
+    "_id": "4598dfac7c7bdcdcb9857808",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "dc7547c4168f5ad6adaa4b8f",
+    "price": 24,
+    "qty": 40,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "11d0d1014079e562781b806d",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "f71a2bdcc5438f98f0190a5c",
+    "price": 46,
+    "qty": 0,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "f426c08467979cd5072a3617",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "f9c10115a3fef268d7d19984",
+    "price": 30,
+    "qty": 12,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "b8bee236ce36bddfb5541839",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "7cd4cc2acb26f9fd1e669f96",
+    "price": 58,
+    "qty": 5,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "2f62cce87e5dc88a1114fc99",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "f1d51db071e2f7a310038199",
+    "price": 45,
+    "qty": 8,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "983160bca9eda3936a17dd89",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "e0ba5465380f7af1183c91c4",
+    "price": 42,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "78e409d31fc10a7f8b2c89ce",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "b0732b0dce5dde4ea4479ada",
+    "price": 40,
+    "qty": 25,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "4780e857edd458d924783dc7",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "43a7f53e610bb5813ae4f699",
+    "price": 30,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "2f338695c76aa394673518c1",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "98952f52e3e4d4a094d40528",
+    "price": 420,
+    "qty": 6,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "92bb4154d1fd1488c1ef02ce",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "f5f4b16d4bed38f9abf00bf1",
+    "price": 290,
+    "qty": 4,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "ac4c2d6a46b25cf7faa7302a",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "71e25b4188d9761c20a05a12",
+    "price": 68,
+    "qty": 0,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "eba6a2fe82a03e3f78b3f162",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "5ee9eeabc3f520293495fa16",
+    "price": 180,
+    "qty": 10,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "5e2c1c0919a36d620883fd55",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "76111fa8d649647edc900915",
+    "price": 150,
+    "qty": 7,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "3e9251d9d583f5b99fc05cab",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "6c4b3a1338ed23443d529214",
+    "price": 48,
+    "qty": 15,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "c2a3dad137356e28ea46d5f9",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "715ee263ba1e3b7d0e838f56",
+    "price": 28,
+    "qty": 20,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "3e3c1db01747ace8b32428d9",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "ef1e6b0881401498ef981ff8",
+    "price": 25,
+    "qty": 30,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "592788ceec0b70154d4171c5",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "b7a2af5ba485e33d8bc3d8e6",
+    "price": 10,
+    "qty": 150,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "cd253e9f1da73e06f6dc974a",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "53977b82541afe575ee9b253",
+    "price": 20,
+    "qty": 2,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "df5048fab440ad29bc83a478",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "c1360386aacd9b1953e9f2ac",
+    "price": 14,
+    "qty": 48,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "bd9ae24eaf339955e6fc38f2",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "8a71ac24841a68049b27a40d",
+    "price": 140,
+    "qty": 3,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "63050198e4969ac8c3fb387c",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "f0ad4076915f9c36dd0e5e3e",
+    "price": 140,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "1831f6d71f7f0f83f5cde8f3",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "1be8252b4fa100cf443caeef",
+    "price": 35,
+    "qty": 18,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "320d5d5eefbe5a6950938919",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "4877d5a776af3e71740004b2",
+    "price": 95,
+    "qty": 6,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "9430525cd1a7f19841f51b2e",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "productId": "1ae4eabeaba70bf19f2a76b4",
+    "price": 120,
+    "qty": 9,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "cc60b981d348f1b7d54934f7",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "dc7547c4168f5ad6adaa4b8f",
+    "price": 24,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "7b0c9013bff1f32a4eb214a0",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "f9c10115a3fef268d7d19984",
+    "price": 30,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "07e451b640451081773352bf",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "e0ba5465380f7af1183c91c4",
+    "price": 42,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "eea622747d4d342136ccbdc8",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "c84bfaeca5505bcd3cc9e8b8",
+    "price": 60,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "ebb2fd70745eb9a42c6ff66a",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "72339879e813fadad81949bc",
+    "price": 35,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "43cdcbf25238131f10d03099",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "47cc46e4262e973e9df2d908",
+    "price": 120,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "d1a09d36bda7978d2c587a28",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "c1f5295f2bb645df058ed3d2",
+    "price": 160,
+    "qty": 5,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "ec7bb2770300db1486bcef91",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "3c8f2346cb4b4fe55ac3200c",
+    "price": 40,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "10117279e4b2d3496dd5421f",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "1ec55a30490b08555b3d3d3f",
+    "price": 20,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "53d33f2d992cf653d3361075",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "d35769e74a1f9f82f1cd49d9",
+    "price": 40,
+    "qty": 0,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "0234ad4f2b064f6d701c3bc3",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "e93d254c43ade8a6718f19f6",
+    "price": 50,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "77910d9396a5cbc16c3a9bda",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "218f6268f280cd5d6fe4e31d",
+    "price": 399,
+    "qty": 3,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "8a9f4216c98d4b46de7c1464",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "productId": "36dc2fd4fcf5ff7b9c67cc67",
+    "price": 40,
+    "qty": null,
+    "updatedAt": "2026-11-29T00:00:00.000Z"
+  }
+]

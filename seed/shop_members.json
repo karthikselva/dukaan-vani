@@ -1,0 +1,30 @@
+[
+  {
+    "_id": "e5381cb4736166b0b7c7b0c4",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "email": "ravi@dukaanvani.local",
+    "role": "owner",
+    "addedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "68053f2af0fa9428385cec01",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "email": "suresh@dukaanvani.local",
+    "role": "admin",
+    "addedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "ec02aba49e514dd33dd41cc2",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "email": "meena@dukaanvani.local",
+    "role": "owner",
+    "addedAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "a17ffb9ee814b642b464e0a2",
+    "shopId": "1ad499ddfa7e80ae7bf1143c",
+    "email": "meena@dukaanvani.local",
+    "role": "owner",
+    "addedAt": "2026-11-29T00:00:00.000Z"
+  }
+]
