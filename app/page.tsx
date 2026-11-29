@@ -12,7 +12,10 @@ export default async function Home() {
 
   const tiles = [
     ...(user.isSuperAdmin
-      ? [{ href: '/admin/catalog', title: 'Global catalog', body: 'Add the products every shop can pick from.' }]
+      ? [
+          { href: '/admin/catalog', title: 'Global catalog', body: 'Add the products every shop can pick from.' },
+          { href: '/admin/calls', title: 'Call log', body: 'Every call across all shops: transcript, tool calls and the order placed.' },
+        ]
       : []),
     { href: '/shops', title: user.isSuperAdmin ? `All shops (${mine})` : `My shops (${mine})`, body: 'Onboard a shop, stock it from the catalog, add your own products and admins, see orders.' },
     { href: '/call', title: 'Simulate a call', body: 'Pick a shop and order by voice or text. Stock is checked as you go.' },
