@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createCustomer, onboardShop } from '../actions';
-import { Badge, btn, btnGhost, btnRow, Card, ErrorBanner, input } from '@/components/ui';
+import { Badge, btn, ErrorBanner, initials, input, Panel } from '@/components/ui';
 import { simulatedLoginAllowed } from '@/lib/auth';
 import { cols } from '@/lib/db';
 
@@ -10,9 +10,19 @@ type Persona = 'superadmin' | 'shopkeeper' | 'customer';
 const loginUrl = (p: { user?: string; email?: string; next: string }) =>
   `/api/login-as?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][])}`;
 
+const Avatar = ({ name, tone = 'bg-emerald-700' }: { name: string; tone?: string }) => (
+  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-semibold text-white ${tone}`}>{initials(name)}</span>
+);
+const row = 'flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 text-left shadow-sm transition hover:border-emerald-600';
+const back = (
+  <Link href="/login" className="text-sm text-emerald-700 hover:text-emerald-900">
+    ← Back
+  </Link>
+);
+
 /**
- * "Simulate login as": pick a persona, then which super admin / shop / customer.
- * With exactly one choice it logs straight in. Real sign-in comes before production.
+ * Simulated login, one question at a time: "Who are you?", then which shop
+ * and person. With exactly one choice it logs straight in. Real sign-in comes before production.
  */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ as?: string; error?: string }> }) {
   const { as, error } = await searchParams;
@@ -20,7 +30,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     return <ErrorBanner error="Simulated login is disabled in production. Set ALLOW_SIMULATED_LOGIN=true to enable it." />;
   }
 
-  const { users, shops, members, customers: customerRecords } = await cols();
+  const { users, shops, members, customers: customerRecords, listings } = await cols();
   const [allUsers, allShops, allMembers, records] = await Promise.all([
     users.find({}, { sort: { name: 1 } }),
     shops.find({}, { sort: { name: 1 } }),
@@ -28,13 +38,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     customerRecords.find({}),
   ]);
   const shopName = new Map(allShops.map((s) => [s._id, s.name]));
-  const phrasesFor = (email: string) =>
-    records.filter((r) => r.email === email).map((r) => `${shopName.get(r.shopId) ?? 'a shop'}: “${r.phrase}”`);
   const memberEmails = new Set(allMembers.map((m) => m.email));
   const superAdmins = allUsers.filter((u) => u.isSuperAdmin);
   const customers = allUsers.filter((u) => !u.isSuperAdmin && !memberEmails.has(u.email));
   const nameOf = new Map(allUsers.map((u) => [u.email, u.name]));
-  const shopkeeperCount = memberEmails.size;
 
   const persona: Persona | null = as === 'superadmin' || as === 'shopkeeper' || as === 'customer' ? as : null;
 
@@ -42,106 +49,148 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (persona === 'superadmin' && superAdmins.length === 1) redirect(loginUrl({ user: superAdmins[0]._id, next: '/admin/catalog' }));
   if (persona === 'customer' && customers.length === 1) redirect(loginUrl({ user: customers[0]._id, next: '/call' }));
 
-  const personas: { key: Persona; title: string; count: string; body: string }[] = [
-    { key: 'superadmin', title: 'Super admin', count: `${superAdmins.length} super admin${superAdmins.length === 1 ? '' : 's'}`, body: 'Manages the global product catalog and can see every shop.' },
-    { key: 'shopkeeper', title: 'Shopkeeper', count: `${allShops.length} shops · ${shopkeeperCount} shopkeepers`, body: 'Stocks a shop, adds own products and admins, sees orders.' },
-    { key: 'customer', title: 'Customer', count: `${customers.length} customer${customers.length === 1 ? '' : 's'}`, body: 'Calls a shop and orders by voice or text.' },
-  ];
-
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Simulate login as</h1>
-        <p className="text-sm text-stone-600">No passwords for now. Real sign-in comes before production.</p>
-      </div>
+    <div className="mx-auto max-w-xl">
       <ErrorBanner error={error} />
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        {personas.map((p) => (
-          <Link key={p.key} href={`/login?as=${p.key}`}>
-            <div className={`h-full rounded-xl border bg-white p-5 shadow-sm transition hover:border-emerald-600 ${persona === p.key ? 'border-emerald-700 ring-1 ring-emerald-700' : 'border-stone-200'}`}>
-              <h2 className="font-semibold">{p.title}</h2>
-              <p className="mt-1 text-xs font-medium text-emerald-800">{p.count}</p>
-              <p className="mt-2 text-sm text-stone-600">{p.body}</p>
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      {persona === 'superadmin' && (
-        <Card title="Which super admin?">
-          <ul className="space-y-2">
-            {superAdmins.map((u) => (
-              <li key={u._id}>
-                <a href={loginUrl({ user: u._id, next: '/admin/catalog' })} className={btnRow}>
-                  <span>{u.name}</span>
-                  <span className="text-xs text-stone-500">{u.email}</span>
-                </a>
-              </li>
+      {!persona && (
+        <div className="pt-4">
+          <h1 className="text-2xl font-semibold">Welcome to Dukaan Vani</h1>
+          <p className="text-stone-600">Who are you?</p>
+          <div className="mt-6 space-y-3">
+            {(
+              [
+                ['shopkeeper', '🏪', 'I run a shop', 'Take orders, manage stock and customers'],
+                ['customer', '🛒', 'I want to order', 'Call a shop and order by voice or text'],
+              ] as const
+            ).map(([key, icon, title, body]) => (
+              <Link key={key} href={`/login?as=${key}`} className={`${row} py-5`}>
+                <span className="text-3xl" aria-hidden>
+                  {icon}
+                </span>
+                <span className="flex-1">
+                  <span className="block text-lg font-semibold">{title}</span>
+                  <span className="block text-sm text-stone-500">{body}</span>
+                </span>
+                <span className="text-2xl text-stone-300">›</span>
+              </Link>
             ))}
-          </ul>
-          {superAdmins.length === 0 && <p className="text-sm text-stone-500">No super admins. Add one to seed/users.json.</p>}
-        </Card>
+          </div>
+          <p className="mt-6 text-center text-sm">
+            <Link href="/login?as=superadmin" className="text-stone-500 hover:text-stone-800">
+              Dukaan Vani team? <span className="text-emerald-700">Admin login</span>
+            </Link>
+          </p>
+          <p className="mt-2 text-center text-xs text-stone-400">Simulated login: no passwords until production.</p>
+        </div>
       )}
 
       {persona === 'shopkeeper' && (
-        <>
-          <Card title="Which shop?">
-            <ul className="divide-y divide-stone-100">
-              {allShops.map((s) => {
+        <div>
+          {back}
+          <h1 className="mt-2 text-2xl font-semibold">🏪 Which shop is yours?</h1>
+          <p className="text-sm text-stone-500">Pick your shop, then your name.</p>
+          <ul className="mt-4 space-y-3">
+            {await Promise.all(
+              allShops.map(async (s) => {
                 const admins = allMembers.filter((m) => m.shopId === s._id);
+                const stocked = (await listings.count({ shopId: s._id })) > 0;
                 return (
-                  <li key={s._id} className="py-3">
-                    <div className="mb-2">
-                      <span className="font-medium">{s.name}</span> <span className="text-sm text-stone-500">{s.address}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {admins.map((m) => (
-                        <a key={m._id} href={loginUrl({ email: m.email, next: `/shops/${s._id}` })} className={btnGhost}>
-                          {nameOf.get(m.email) ?? m.email} <Badge>{m.role}</Badge>
-                        </a>
-                      ))}
-                      {admins.length === 0 && <span className="text-sm text-stone-500">No admins</span>}
-                    </div>
+                  <li key={s._id}>
+                    <Panel className="p-4">
+                      <div className="font-medium">
+                        {s.name}
+                        <span className="font-normal text-stone-500">
+                          {s.address && ` · ${s.address}`}
+                          {!stocked && ' · no stock added yet'}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {admins.map((m) => (
+                          <a
+                            key={m._id}
+                            href={loginUrl({ email: m.email, next: `/shops/${s._id}` })}
+                            className="flex items-center gap-2 rounded-full border border-stone-300 bg-white py-1 pl-1 pr-3 text-sm hover:border-emerald-600 hover:bg-emerald-50"
+                          >
+                            <Avatar name={nameOf.get(m.email) ?? m.email} />
+                            {nameOf.get(m.email) ?? m.email} <Badge>{m.role}</Badge>
+                          </a>
+                        ))}
+                        {admins.length === 0 && <span className="text-sm text-stone-500">No admins</span>}
+                      </div>
+                    </Panel>
                   </li>
                 );
-              })}
-            </ul>
-          </Card>
-          <Card title="Or onboard a new shop">
-            <form action={onboardShop} className="grid gap-2 sm:grid-cols-2">
-              <input name="name" required placeholder="Shop name" className={input} />
-              <input name="address" placeholder="Area / address" className={input} />
-              <input name="ownerName" required placeholder="Owner name" className={input} />
-              <input name="ownerEmail" type="email" required placeholder="Owner email" className={input} />
-              <button className={`${btn} sm:col-span-2`}>Create shop and log in as owner</button>
-            </form>
-          </Card>
-        </>
+              }),
+            )}
+          </ul>
+          <details className="mt-4">
+            <summary className="cursor-pointer text-sm text-emerald-700">My shop isn’t here: add a new shop</summary>
+            <Panel className="mt-2 p-4">
+              <form action={onboardShop} className="grid gap-2 sm:grid-cols-2">
+                <input name="name" required placeholder="Shop name" className={input} />
+                <input name="address" placeholder="Area / address" className={input} />
+                <input name="ownerName" required placeholder="Your name" className={input} />
+                <input name="ownerEmail" type="email" required placeholder="Your email" className={input} />
+                <button className={`${btn} sm:col-span-2`}>Create shop and log in</button>
+              </form>
+            </Panel>
+          </details>
+        </div>
       )}
 
       {persona === 'customer' && (
-        <Card title="Which customer?">
-          <ul className="space-y-2">
-            {customers.map((u) => (
-              <li key={u._id}>
-                <a href={loginUrl({ user: u._id, next: '/call' })} className={btnRow}>
-                  <span>
-                    {u.name}
-                    <span className="block text-xs font-normal text-stone-500">
-                      {phrasesFor(u.email).join(' · ') || 'No secret phrase at any shop yet'}
+        <div>
+          {back}
+          <h1 className="mt-2 text-2xl font-semibold">🛒 Who’s ordering?</h1>
+          <p className="text-sm text-stone-500">Pick your name.</p>
+          <ul className="mt-4 space-y-2">
+            {customers.map((u) => {
+              const at = records.filter((r) => r.email === u.email).map((r) => shopName.get(r.shopId) ?? 'a shop');
+              return (
+                <li key={u._id}>
+                  <a href={loginUrl({ user: u._id, next: '/call' })} className={row}>
+                    <Avatar name={u.name} tone="bg-sky-700" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{u.name}</span>
+                      <span className="block truncate text-xs text-stone-500">{at.length ? `Customer at ${at.join(', ')}` : 'Not a customer at any shop yet'}</span>
                     </span>
-                  </span>
+                    <span className="text-xl text-stone-300">›</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          {customers.length === 0 && <p className="mt-4 text-sm text-stone-500">No customers yet.</p>}
+          <details className="mt-4" open={customers.length === 0}>
+            <summary className="cursor-pointer text-sm text-emerald-700">I’m new here</summary>
+            <form action={createCustomer} className="mt-2 flex gap-2">
+              <input name="name" required placeholder="Your name" className={`${input} flex-1`} />
+              <button className={btn}>Continue</button>
+            </form>
+          </details>
+          <p className="mt-6 text-xs text-stone-400">Secret phrases show after login, on the shop you call.</p>
+        </div>
+      )}
+
+      {persona === 'superadmin' && (
+        <div>
+          {back}
+          <h1 className="mt-2 text-2xl font-semibold">Admin login</h1>
+          <p className="text-sm text-stone-500">Manages the product list every shop picks from.</p>
+          <ul className="mt-4 space-y-2">
+            {superAdmins.map((u) => (
+              <li key={u._id}>
+                <a href={loginUrl({ user: u._id, next: '/admin/catalog' })} className={row}>
+                  <Avatar name={u.name} tone="bg-stone-800" />
+                  <span className="flex-1 font-medium">{u.name}</span>
                   <span className="text-xs text-stone-500">{u.email}</span>
                 </a>
               </li>
             ))}
           </ul>
-          <form action={createCustomer} className="mt-4 flex gap-2 border-t border-stone-100 pt-4">
-            <input name="name" required placeholder="New customer name" className={`${input} flex-1`} />
-            <button className={btn}>Add and log in</button>
-          </form>
-        </Card>
+          {superAdmins.length === 0 && <p className="mt-4 text-sm text-stone-500">No super admins. Add one to seed/users.json.</p>}
+        </div>
       )}
     </div>
   );

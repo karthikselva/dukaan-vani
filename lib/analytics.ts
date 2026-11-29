@@ -3,7 +3,7 @@
  * they are testable; lib/tools.ts and the shop page load the data.
  * "Today" is the calendar day in India (UTC+05:30).
  */
-import { tokens } from './match';
+import { rank, tokens, type Matchable } from './match';
 import type { DemandMiss, Order } from './types';
 
 const IST_MS = 5.5 * 60 * 60 * 1000;
@@ -64,4 +64,29 @@ export function topCustomers(orders: Order[], now: Date, limit = 5, lapsedDays =
     top: [...all].sort((a, b) => b.orders - a.orders || b.value - a.value).slice(0, limit).map(({ name, orders: n, value, last, verified }) => ({ name, orders: n, value_rupees: value, last_order: last, verified })),
     lapsed_regulars: all.filter((c) => c.orders >= 2 && c.last < cutoff).map((c) => ({ name: c.name, orders: c.orders, last_order: c.last })),
   };
+}
+
+/**
+ * What callers asked for that their shop didn't list, across all shops,
+ * grouped by the catalog product it matches (every word of the request found
+ * in the product) or, with no match, by wording. For the global catalog page.
+ */
+export function askedForAcrossShops<P extends Matchable & { _id: string }>(misses: DemandMiss[], catalog: P[], limit = 8) {
+  const groups = new Map<string, { product: P | null; queries: Set<string>; times: number; shopIds: Set<string>; last: string }>();
+  for (const m of misses) {
+    const words = tokens(m.query).join(' ');
+    if (!words) continue;
+    const product = rank(m.query, catalog, 1, 1)[0]?.item ?? null;
+    const key = product ? `p:${product._id}` : `q:${words}`;
+    const g = groups.get(key) ?? { product, queries: new Set<string>(), times: 0, shopIds: new Set<string>(), last: m.at };
+    g.queries.add(m.query.trim().toLowerCase());
+    g.times++;
+    g.shopIds.add(m.shopId);
+    if (m.at > g.last) g.last = m.at;
+    groups.set(key, g);
+  }
+  return [...groups.values()]
+    .sort((a, b) => b.times - a.times || b.last.localeCompare(a.last))
+    .slice(0, limit)
+    .map((g) => ({ product: g.product, queries: [...g.queries], times: g.times, shopIds: [...g.shopIds] }));
 }
