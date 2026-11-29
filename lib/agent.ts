@@ -67,10 +67,27 @@ export function publicBaseUrl(requestOrigin: string) {
 
 type Param = { type: string; description: string; enum?: string[] };
 
+/**
+ * Agora's cloud silently drops a tool call (it never reaches us; the model
+ * just hears an error) when a `{{args.x}}` in the body has no value, and we
+ * saw the same for number and boolean args. So every argument goes out as a
+ * required string: the model sends "" for anything that doesn't apply,
+ * cleanArgs() drops it, and the tools parse numbers and "true" themselves.
+ * `required` below is kept only to word the description.
+ */
 function tool(base: string, name: string, description: string, params: Record<string, Param>, required: string[] = []): LlmTool {
+  const properties = Object.fromEntries(
+    Object.entries(params).map(([k, p]) => {
+      const kind = p.type === 'number' ? ' Digits only, e.g. "2".' : p.type === 'boolean' ? ' "true" or "false".' : '';
+      const optional = required.includes(k) ? '' : ' Send "" if not needed.';
+      // An optional enum must also accept the "" the model sends when it doesn't apply.
+      const choices = p.enum && optional ? { enum: [...p.enum, ''] } : {};
+      return [k, { ...p, ...choices, type: 'string', description: `${p.description}.${kind}${optional}`.replace('..', '.') }];
+    }),
+  );
   return {
     type: 'function',
-    function: { name, description, parameters: { type: 'object', properties: params, required } },
+    function: { name, description, parameters: { type: 'object', properties, required: Object.keys(params) } },
     execution: { mode: 'sync' },
     server: {
       method: 'POST',

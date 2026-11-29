@@ -22,6 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {user && (
               <nav className="flex gap-4 text-sm text-stone-600">
                 {user.isSuperAdmin && <Link href="/admin/catalog" className="hover:text-stone-900">Global catalog</Link>}
+                {user.isSuperAdmin && <Link href="/admin/calls" className="hover:text-stone-900">Call log</Link>}
                 {(user.isSuperAdmin || isShopkeeper) && <Link href="/shops" className="hover:text-stone-900">{user.isSuperAdmin ? 'All shops' : 'My shops'}</Link>}
                 <Link href="/call" className="hover:text-stone-900">Simulate a call</Link>
               </nav>
