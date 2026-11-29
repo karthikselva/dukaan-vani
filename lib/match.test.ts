@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { displayName, rank, score, tokens } from './match.ts';
+import { displayName, hasNonLatin, rank, score, tokens } from './match.ts';
 
 const items = [
   { name: 'Toned Milk', brand: 'Nandini', variant: '500 ml', category: 'Dairy', aliases: ['doodh', 'haalu', 'milk packet'] },
@@ -41,4 +41,11 @@ test('unrelated words match nothing', () => {
 test('displayName avoids repeating the brand', () => {
   assert.equal(displayName(items[0]), 'Nandini Toned Milk 500 ml');
   assert.equal(displayName(items[2]), 'Parle-G Biscuits 250 g');
+});
+
+test('hasNonLatin spots other scripts, not romanised words', () => {
+  assert.equal(hasNonLatin('கோதுமை மாவு'), true);
+  assert.equal(hasNonLatin('ಹಾಲು 500 ml'), true);
+  assert.equal(hasNonLatin('godumai maavu'), false);
+  assert.equal(hasNonLatin('Parle-G 250g, ₹25'), false);
 });

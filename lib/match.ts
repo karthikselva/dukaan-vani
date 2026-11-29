@@ -88,6 +88,11 @@ export function rank<T extends Matchable>(query: string, items: T[], min = 0.5, 
     .slice(0, limit);
 }
 
+/** True when the text has letters outside the Latin script (Tamil, Devanagari, Kannada, ...). */
+export function hasNonLatin(text: string) {
+  return /[^\p{Script=Latin}\p{N}\p{P}\p{S}\p{Z}]/u.test(text);
+}
+
 export function displayName(p: Matchable) {
   return [p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase()) ? p.brand : null, p.name, p.variant]
     .filter(Boolean)

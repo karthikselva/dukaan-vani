@@ -4,7 +4,9 @@ import { CATEGORIES } from './categories';
 import { cols, newId, nextOrderNumber, now } from './db';
 import { cancelOrder, confirmOrder, fulfilOrder } from './orders';
 import { phraseMatches } from './phrase';
-import { displayName, rank } from './match';
+import { language } from './languages';
+import { displayName, hasNonLatin, rank, type Matchable } from './match';
+import { englishCandidates } from './translate';
 import type { CallSession, Customer, Listing, Order, OrderLine, Product } from './types';
 
 /**
@@ -13,7 +15,7 @@ import type { CallSession, Customer, Listing, Order, OrderLine, Product } from '
  * Both run the same functions, so a text run shows exactly what voice would do.
  */
 
-export const CUSTOMER_TOOLS = ['verify_customer', 'search_products', 'add_to_order', 'remove_from_order', 'view_order', 'place_order'] as const;
+export const CUSTOMER_TOOLS = ['verify_customer', 'search_products', 'list_products', 'add_to_order', 'remove_from_order', 'view_order', 'place_order'] as const;
 export const SHOPKEEPER_TOOLS = [
   'list_orders', 'get_order', 'confirm_order', 'mark_fulfilled', 'cancel_order',
   'find_product', 'update_stock', 'add_new_product',
@@ -64,6 +66,30 @@ function describe(o: OfferItem, cart: OrderLine[]) {
 }
 
 const rupees = (n: number | null) => (n === null ? 'price not set' : `₹${n}`);
+
+/**
+ * rank() for any call language. The caller's own words are tried first; if
+ * they are in another script (Tamil, Hindi, ...) or match nothing, the English
+ * translation and transliteration from Sarvam are tried too, keeping each
+ * item's best score. `english` is what was searched besides the original.
+ */
+async function rankAny<T extends Matchable>(call: CallSession, query: string, items: T[], min: number, limit: number) {
+  const direct = rank(query, items, min, limit);
+  if (direct.length > 0 && !hasNonLatin(query)) return { hits: direct, english: [] as string[] };
+  const english = await englishCandidates(query, language(call.language).sarvam);
+  const best = new Map<T, number>(direct.map((h) => [h.item, h.score]));
+  for (const alt of english) {
+    for (const h of rank(alt, items, min, limit)) best.set(h.item, Math.max(best.get(h.item) ?? 0, h.score));
+  }
+  const hits = [...best.entries()]
+    .map(([item, score]) => ({ item, score }))
+    .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name))
+    .slice(0, limit);
+  return { hits, english };
+}
+
+/** What a miss is stored as: the caller's words plus the English, so the shopkeeper can read it. */
+const missText = (query: string, english: string[]) => (english.length ? `${query} (${english[0]})` : query);
 
 function cartSummary(cart: OrderLine[]) {
   const priced = cart.every((l) => l.price !== null);
@@ -184,10 +210,14 @@ async function searchProducts(call: CallSession, args: Args) {
       instruction: 'This shop has not loaded its inventory. Take the item anyway with add_to_order using item_name and quantity, and tell the customer the shopkeeper will confirm availability.',
     };
   }
-  const hits = rank(query, offer, 0.5, 5);
+  const { hits, english } = await rankAny(call, query, offer, 0.5, 5);
   if (hits.length === 0) {
-    await recordMiss(call, query);
-    return { matches: [], instruction: `"${query}" is not sold at this shop. Tell the customer briefly and ask if they need anything else.` };
+    await recordMiss(call, missText(query, english));
+    return {
+      matches: [],
+      searched_as: english.length ? english : undefined,
+      instruction: `Nothing matching "${query}" is sold here. Tell the customer briefly; if they want ideas, call list_products. Then ask if they need anything else.`,
+    };
   }
   // Same match score: this caller's usual first, then what the shop sells most.
   const { shop, mine } = await orderCounts(call.shopId, call.customerId);
@@ -203,6 +233,42 @@ async function searchProducts(call: CallSession, args: Args) {
       return { ...describe(h.item, call.cart), ...(usual ? { customer_usually_orders: usual.qty } : {}) };
     }),
     instruction: hits.length > 1 ? 'If more than one size or brand fits, ask which one, suggesting the one the customer usually orders first.' : undefined,
+  };
+}
+
+const LIST_LIMIT = 25;
+
+/** "What do you have?": categories with examples, or the in-stock items of one category. */
+async function listProducts(call: CallSession, args: Args) {
+  const offer = await shopOffer(call.shopId);
+  if (offer.length === 0) {
+    return { shop_has_no_inventory: true, instruction: 'This shop has not loaded its inventory. Ask the customer what they need; you can still take it with add_to_order using item_name.' };
+  }
+  const available = offer.filter((o) => o.listing.qty === null || o.listing.qty > 0);
+  const { shop } = await orderCounts(call.shopId);
+  const popular = (a: OfferItem, b: OfferItem) => (shop.get(b.listing._id) ?? 0) - (shop.get(a.listing._id) ?? 0) || a.name.localeCompare(b.name);
+  const categories = [...new Set(available.map((o) => o.category))];
+
+  const wanted = String(args.category ?? '').trim();
+  if (wanted) {
+    const { hits } = await rankAny(call, wanted, categories.map((name) => ({ name })), 0.3, 1);
+    const category = hits[0]?.item.name;
+    if (category) {
+      const items = available.filter((o) => o.category === category).sort(popular);
+      return {
+        category,
+        count: items.length,
+        items: items.slice(0, LIST_LIMIT).map((o) => describe(o, call.cart)),
+        instruction: 'Name a few of the most popular ones with prices, in the call language, then ask what they would like.',
+      };
+    }
+  }
+  return {
+    categories: categories.map((category) => {
+      const items = available.filter((o) => o.category === category).sort(popular);
+      return { category, count: items.length, examples: items.slice(0, 3).map((o) => displayName(o.product)) };
+    }),
+    instruction: 'Say the categories in the call language with one or two examples each, and ask which they want. Then call list_products with that category, or search_products for a specific item.',
   };
 }
 
@@ -229,9 +295,9 @@ async function addToOrder(call: CallSession, args: Args) {
       await saveCart(call, cart);
       return { added: true, availability: 'not checked, shopkeeper will confirm', order: cartSummary(cart) };
     }
-    const hits = rank(itemName, offer, 0.5, 5);
+    const { hits, english } = await rankAny(call, itemName, offer, 0.5, 5);
     if (hits.length === 0) {
-      await recordMiss(call, itemName);
+      await recordMiss(call, missText(itemName, english));
       return { added: false, reason: `"${itemName}" is not sold at this shop.` };
     }
     const top = hits.filter((h) => h.score === hits[0].score);
@@ -460,13 +526,14 @@ async function findProduct(call: CallSession, args: Args) {
   const listed = new Set(offer.map((o) => o.product._id));
   const { products } = await cols();
   const catalog = (await products.find({ shopId: null })).filter((p) => !listed.has(p._id));
-  const inShop = rank(query, offer, 0.5, 5).map((h) => ({
+  const [shopHits, catalogHits] = await Promise.all([rankAny(call, query, offer, 0.5, 5), rankAny(call, query, catalog, 0.5, 5)]);
+  const inShop = shopHits.hits.map((h) => ({
     item_id: h.item.listing._id,
     name: displayName(h.item.product),
     stock: h.item.listing.qty === null ? 'not tracked' : h.item.listing.qty,
     price_rupees: h.item.listing.price,
   }));
-  const fromCatalog = rank(query, catalog, 0.5, 5).map((h) => ({
+  const fromCatalog = catalogHits.hits.map((h) => ({
     catalog_id: h.item._id,
     name: displayName(h.item),
     mrp_rupees: h.item.mrp ?? null,
@@ -574,6 +641,7 @@ async function addNewProduct(call: CallSession, args: Args) {
 const IMPL: Record<ToolName, (call: CallSession, args: Args) => Promise<unknown>> = {
   verify_customer: verifyCustomer,
   search_products: searchProducts,
+  list_products: listProducts,
   add_to_order: addToOrder,
   remove_from_order: removeFromOrder,
   view_order: viewOrder,

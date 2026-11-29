@@ -106,8 +106,11 @@ function customerTools(base: string) {
       phrase: { type: 'string', description: 'Exactly what the caller said as their secret phrase' },
     }, ['phrase']),
     tool(base, 'search_products', 'Find items this shop sells that match what the customer asked for, with price and stock.', {
-      query: { type: 'string', description: 'What the customer asked for, e.g. "nandini milk 500 ml" or "haalu"' },
+      query: { type: 'string', description: 'The item in English letters, translated to its usual English or shop name, e.g. "wheat flour atta" for கோதுமை மாவு, or "nandini milk 500 ml"' },
     }, ['query']),
+    tool(base, 'list_products', 'What the shop sells: without a category, the categories with examples; with one, the in-stock items in it with prices.', {
+      category: { type: 'string', description: 'A category from an earlier list_products result, in English, e.g. "Rice, atta, dal & oil"' },
+    }),
     tool(base, 'add_to_order', 'Add an item to the order. Use item_id from search_products. Use item_name only when the shop has no inventory loaded.', {
       item_id: { type: 'string', description: 'item_id from search_products' },
       item_name: { type: 'string', description: 'Free-text item name, only when the shop has no inventory' },
@@ -186,9 +189,11 @@ Who is calling:
 - If it does not match, let them try again (the tool says how many tries are left). If they have no phrase or run out of tries, carry on as an unverified caller: take the order normally, ask their name at the end, and tell them the shopkeeper will confirm the order.
 How to take the order:
 - For every item, call search_products first. Never guess stock or prices; use only tool results.
+- Search in English: translate what they said to the usual English or shop name ("கோதுமை மாவு" -> "wheat flour atta", "பால்" -> "milk"). Keep brand names as brands ("Aashirvaad atta").
+- If they ask what the shop has, or want ideas, call list_products, then list_products with the category they pick.
 - If several sizes or brands match, ask which one (at most three), suggesting the one they usually order.
 - Call add_to_order with the item_id and quantity. If it is out of stock or short, say so and offer the alternatives it returns.
-- If an item isn't sold here, say so in a few words and move on.
+- Only say an item isn't sold here when search_products found nothing. If it returned matches, offer them, even if the name differs from what they said.
 - If search_products says the shop has no inventory loaded, call add_to_order with item_name and quantity, and say the shopkeeper will confirm availability.
 Finishing:
 - When they say that's all, call view_order and read the order back.
@@ -201,7 +206,7 @@ function shopkeeperPrompt(shop: Shop, lang: Language) {
 ${VOICE_RULES}
 ${languageRule(lang)}
 Stock:
-- When they name a product and a number ("150 packets of milk biscuits"), call find_product first. Never invent ids.
+- When they name a product and a number ("150 packets of milk biscuits"), call find_product first, with the product name in English ("கோதுமை மாவு" -> "wheat flour atta"). Never invent ids.
 - If several products or pack sizes match, ask which one, naming at most three.
 - "Received", "got", "add" or "more" means mode "add". "I have", "there are", "total" or a stock count means mode "set". If unclear, ask "add to stock, or is that the total?"
 - Call update_stock with the item_id (already in the shop) or catalog_id (from the catalog), then confirm in one sentence.
