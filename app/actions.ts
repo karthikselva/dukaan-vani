@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation';
 import { clearSession, ensureUser, loginAs, normalizeEmail, requireShopAdmin, requireSuperAdmin, requireUser } from '@/lib/auth';
 import { CATEGORIES } from '@/lib/categories';
 import { cols, isId, newId, now, SEED } from '@/lib/db';
+import { cancelOrder, confirmOrder, fulfilOrder } from '@/lib/orders';
+import { isStrongEnough, normalizePhrase, phraseMatches } from '@/lib/phrase';
 import { DuplicateKeyError } from '@/lib/store/store';
 import type { Product } from '@/lib/types';
 
@@ -208,10 +210,97 @@ export async function removeListing(f: FormData) {
   revalidatePath(`/shops/${shopId}`);
 }
 
-export async function markFulfilled(f: FormData) {
+// ---- orders (same rules as the voice tools; see lib/orders.ts) ----
+
+async function orderAction(f: FormData, run: typeof fulfilOrder) {
   const shopId = str(f, 'shopId');
   await requireShopAdmin(shopId);
   const orderId = str(f, 'orderId');
-  if (isId(orderId)) await (await cols()).orders.updateOne({ _id: orderId, shopId }, { $set: { status: 'fulfilled' } });
+  if (!isId(orderId)) return;
+  const r = await run(shopId, { orderId });
+  if (!r.ok) fail(`/shops/${shopId}`, r.reason);
   revalidatePath(`/shops/${shopId}`);
+}
+
+export async function markFulfilled(f: FormData) {
+  await orderAction(f, fulfilOrder);
+}
+
+export async function confirmOrderAction(f: FormData) {
+  await orderAction(f, confirmOrder);
+}
+
+export async function cancelOrderAction(f: FormData) {
+  await orderAction(f, cancelOrder);
+}
+
+// ---- customers & credit ----
+
+export async function setCreditEnabled(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  await (await cols()).shops.updateOne({ _id: shopId }, { $set: { creditEnabled: str(f, 'enabled') === 'true' } });
+  revalidatePath(`/shops/${shopId}`);
+}
+
+/** Customer onboarding: name, secret phrase (2+ words, unique in the shop), optional credit limit. */
+export async function addCustomer(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const path = `/shops/${shopId}`;
+  const name = str(f, 'name');
+  const rawPhrase = str(f, 'phrase');
+  if (!name) fail(path, 'Customer name is required');
+  if (!isStrongEnough(rawPhrase)) fail(path, 'The secret phrase needs at least two words, e.g. "blue mango"');
+  const phrase = normalizePhrase(rawPhrase);
+  const { customers } = await cols();
+  const clash = (await customers.find({ shopId })).find((c) => phraseMatches(c.phrase, phrase) || phraseMatches(phrase, c.phrase));
+  if (clash) fail(path, `That phrase is too close to ${clash.name}'s; pick another`);
+  const email = str(f, 'email');
+  await customers.insertOne({
+    _id: newId(),
+    shopId,
+    name,
+    phrase,
+    creditLimit: optionalNumber(f, 'creditLimit', path),
+    balance: 0,
+    language: 'en',
+    ...(email ? { email: normalizeEmail(email) } : {}),
+    createdAt: now(),
+  });
+  revalidatePath(path);
+}
+
+export async function updateCustomerCredit(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const path = `/shops/${shopId}`;
+  await (await cols()).customers.updateOne({ _id: str(f, 'customerId'), shopId }, { $set: { creditLimit: optionalNumber(f, 'creditLimit', path) } });
+  revalidatePath(path);
+}
+
+/** Customer paid some of what they owe. */
+export async function recordPayment(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const path = `/shops/${shopId}`;
+  const amount = optionalNumber(f, 'amount', path);
+  if (!amount) fail(path, 'Enter the amount received');
+  const { customers } = await cols();
+  const c = await customers.findOne({ _id: str(f, 'customerId'), shopId });
+  if (!c) return;
+  await customers.updateOne({ _id: c._id }, { $set: { balance: Math.max(0, c.balance - amount) } });
+  revalidatePath(path);
+}
+
+export async function removeCustomer(f: FormData) {
+  const shopId = str(f, 'shopId');
+  await requireShopAdmin(shopId);
+  const path = `/shops/${shopId}`;
+  const { customers } = await cols();
+  const c = await customers.findOne({ _id: str(f, 'customerId'), shopId });
+  if (!c) return;
+  if (c.balance > 0) fail(path, `${c.name} still owes ₹${c.balance}; record the payment first`);
+  await customers.deleteOne({ _id: c._id });
+  revalidatePath(path);
 }

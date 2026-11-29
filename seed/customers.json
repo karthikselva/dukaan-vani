@@ -1,0 +1,57 @@
+[
+  {
+    "_id": "bd92f1cb2c6cb358b62d82dd",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "name": "Priya",
+    "phrase": "blue mango",
+    "creditLimit": 2000,
+    "balance": 350,
+    "email": "caller@dukaanvani.local",
+    "language": "en",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "85fa6129209ed146a039d159",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "name": "Arjun",
+    "phrase": "silver tiffin",
+    "creditLimit": null,
+    "balance": 0,
+    "email": "arjun@dukaanvani.local",
+    "language": "en",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "eca1a4bff8874491548b50f0",
+    "shopId": "e739ad0aa92db30cd1ff9899",
+    "name": "Lakshmamma",
+    "phrase": "temple bell",
+    "creditLimit": 1500,
+    "balance": 0,
+    "email": "lakshmamma@dukaanvani.local",
+    "language": "en",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "03dbf0c6c64c3fd15c29b6ba",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "name": "Fatima",
+    "phrase": "jasmine rain",
+    "creditLimit": 1000,
+    "balance": 120,
+    "email": "fatima@dukaanvani.local",
+    "language": "en",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  },
+  {
+    "_id": "7c74d6acf8272066be4feeb0",
+    "shopId": "ad10a1c745fd497f5159843c",
+    "name": "Priya",
+    "phrase": "green parrot",
+    "creditLimit": null,
+    "balance": 0,
+    "email": "caller@dukaanvani.local",
+    "language": "en",
+    "createdAt": "2026-11-29T00:00:00.000Z"
+  }
+]

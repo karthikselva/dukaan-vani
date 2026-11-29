@@ -4,20 +4,23 @@
     "name": "Ravi General Stores",
     "address": "4th Block, Jayanagar, Bengaluru",
     "createdBy": "b592c9ef7114ec9f03d32fa4",
-    "createdAt": "2026-11-29T00:00:00.000Z"
+    "createdAt": "2026-11-29T00:00:00.000Z",
+    "creditEnabled": true
   },
   {
     "_id": "ad10a1c745fd497f5159843c",
     "name": "Meena Provisions",
     "address": "100 Feet Road, Indiranagar, Bengaluru",
     "createdBy": "1e8b9fad7f0a6e97c051d8d2",
-    "createdAt": "2026-11-29T00:00:00.000Z"
+    "createdAt": "2026-11-29T00:00:00.000Z",
+    "creditEnabled": true
   },
   {
     "_id": "1ad499ddfa7e80ae7bf1143c",
     "name": "Lakshmi Kirana (no inventory yet)",
     "address": "Malleshwaram, Bengaluru",
     "createdBy": "1e8b9fad7f0a6e97c051d8d2",
-    "createdAt": "2026-11-29T00:00:00.000Z"
+    "createdAt": "2026-11-29T00:00:00.000Z",
+    "creditEnabled": false
   }
 ]

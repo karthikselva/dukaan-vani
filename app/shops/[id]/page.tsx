@@ -3,13 +3,15 @@ import {
   addListingFromCatalog,
   addShopAdmin,
   createShopProduct,
-  markFulfilled,
   removeListing,
   removeShopAdmin,
   updateListing,
 } from '../../actions';
 import { CallPanel } from '@/components/CallPanel';
 import { ProductFields } from '@/components/ProductFields';
+import { AnalyticsCard } from '@/components/shop/AnalyticsCard';
+import { CustomersCard } from '@/components/shop/CustomersCard';
+import { OrdersCard } from '@/components/shop/OrdersCard';
 import { Badge, btn, btnDanger, btnGhost, Card, ErrorBanner, input, rupees, StockBadge } from '@/components/ui';
 import { agoraConfig } from '@/lib/agent';
 import { requireShopAdmin } from '@/lib/auth';
@@ -26,14 +28,16 @@ export default async function ShopPage({
   const { id } = await params;
   await requireShopAdmin(id);
   const { error, q } = await searchParams;
-  const { shops, members, products, listings, orders } = await cols();
+  const { shops, members, products, listings, orders, customers, misses } = await cols();
   const shop = await shops.findOne({ _id: id });
   if (!shop) notFound();
 
-  const [ls, admins, recent] = await Promise.all([
+  const [ls, admins, allOrders, shopCustomers, shopMisses] = await Promise.all([
     listings.find({ shopId: id }),
     members.find({ shopId: id }, { sort: { role: -1, email: 1 } }),
-    orders.find({ shopId: id }, { sort: { createdAt: -1 }, limit: 50 }),
+    orders.find({ shopId: id }, { sort: { createdAt: -1 }, limit: 500 }),
+    customers.find({ shopId: id }, { sort: { name: 1 } }),
+    misses.find({ shopId: id }, { sort: { at: -1 }, limit: 500 }),
   ]);
   const listed = await products.find({ _id: { $in: ls.map((l) => l.productId) } });
   const byId = new Map(listed.map((p) => [p._id, p]));
@@ -57,44 +61,17 @@ export default async function ShopPage({
       <ErrorBanner error={error} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-        <Card title={`Orders (${recent.filter((o) => o.status === 'placed').length} open)`}>
-          {recent.length === 0 ? (
-            <p className="text-sm text-stone-500">No orders yet. Try “Simulate a call”.</p>
-          ) : (
-            <ul className="divide-y divide-stone-100">
-              {recent.map((o) => (
-                <li key={o._id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
-                  <div>
-                    <div className="font-medium">
-                      #{o.number} · {o.customerName}{' '}
-                      <Badge tone={o.status === 'placed' ? 'amber' : 'green'}>{o.status}</Badge>
-                      {o.lines.some((l) => l.stock === 'not_checked') && (
-                        <span className="ml-1"><Badge tone="red">confirm availability</Badge></span>
-                      )}
-                    </div>
-                    <div className="text-stone-600">{o.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}</div>
-                    <div className="text-xs text-stone-400">
-                      {new Date(o.createdAt).toLocaleString('en-IN')} · {rupees(o.total)}
-                      {o.note && ` · ${o.note}`}
-                    </div>
-                  </div>
-                  {o.status === 'placed' && (
-                    <form action={markFulfilled}>
-                      <input type="hidden" name="shopId" value={id} />
-                      <input type="hidden" name="orderId" value={o._id} />
-                      <button className={btnGhost}>Mark fulfilled</button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <OrdersCard shopId={id} orders={allOrders} />
         <Card title="Shop assistant">
-          <p className="mb-3 text-sm text-stone-600">Update stock (“received 150 packets of milk biscuits”) or say “list my orders”.</p>
+          <p className="mb-3 text-sm text-stone-600">
+            Say “received 150 packets of milk biscuits”, “list my orders” (then “packed” after each), or “how did we do today?”.
+          </p>
           <CallPanel shopId={id} kind="shopkeeper" voiceConfigured={voice} />
         </Card>
       </div>
+
+      <AnalyticsCard orders={allOrders} misses={shopMisses} />
+      <CustomersCard shop={shop} customers={shopCustomers} />
 
       <Card title={`Inventory (${rows.length})`}>
         {rows.length === 0 ? (

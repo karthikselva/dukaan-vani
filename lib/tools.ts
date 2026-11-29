@@ -1,8 +1,11 @@
 import 'server-only';
+import { istDay, summarize, topCustomers as rankCustomers, topMissed } from './analytics';
 import { CATEGORIES } from './categories';
 import { cols, newId, nextOrderNumber, now } from './db';
+import { cancelOrder, confirmOrder, fulfilOrder } from './orders';
+import { phraseMatches } from './phrase';
 import { displayName, rank } from './match';
-import type { CallSession, Listing, Order, OrderLine, Product } from './types';
+import type { CallSession, Customer, Listing, Order, OrderLine, Product } from './types';
 
 /**
  * The tools behind every call. The Agora voice agent reaches them through
@@ -10,8 +13,12 @@ import type { CallSession, Listing, Order, OrderLine, Product } from './types';
  * Both run the same functions, so a text run shows exactly what voice would do.
  */
 
-export const CUSTOMER_TOOLS = ['search_products', 'add_to_order', 'remove_from_order', 'view_order', 'place_order'] as const;
-export const SHOPKEEPER_TOOLS = ['list_orders', 'find_product', 'update_stock', 'add_new_product'] as const;
+export const CUSTOMER_TOOLS = ['verify_customer', 'search_products', 'add_to_order', 'remove_from_order', 'view_order', 'place_order'] as const;
+export const SHOPKEEPER_TOOLS = [
+  'list_orders', 'get_order', 'confirm_order', 'mark_fulfilled', 'cancel_order',
+  'find_product', 'update_stock', 'add_new_product',
+  'daily_summary', 'top_missed_items', 'top_customers',
+] as const;
 export type ToolName = (typeof CUSTOMER_TOOLS)[number] | (typeof SHOPKEEPER_TOOLS)[number];
 type Args = Record<string, unknown>;
 
@@ -77,7 +84,94 @@ async function saveCart(call: CallSession, cart: OrderLine[]) {
   await (await cols()).calls.updateOne({ _id: call._id }, { $set: { cart } });
 }
 
+/** How often each listing was ordered at this shop, overall and by one customer ("your usual"). */
+async function orderCounts(shopId: string, customerId?: string) {
+  const { orders } = await cols();
+  const past = await orders.find({ shopId, status: { $ne: 'cancelled' } }, { sort: { createdAt: -1 }, limit: 500 });
+  const shop = new Map<string, number>();
+  const mine = new Map<string, { times: number; qty: number }>();
+  for (const o of past) {
+    for (const l of o.lines) {
+      if (!l.listingId) continue;
+      shop.set(l.listingId, (shop.get(l.listingId) ?? 0) + 1);
+      if (customerId && o.customerId === customerId) {
+        const m = mine.get(l.listingId) ?? { times: 0, qty: 0 };
+        m.times++;
+        m.qty = Math.max(m.qty, l.qty);
+        mine.set(l.listingId, m);
+      }
+    }
+  }
+  return { shop, mine };
+}
+
+async function verifiedCustomer(call: CallSession): Promise<Customer | null> {
+  if (!call.customerId) return null;
+  return (await cols()).customers.findOne({ _id: call.customerId, shopId: call.shopId });
+}
+
+/** Credit the customer can still use: limit minus balance owed minus open credit orders. null = no credit. */
+async function creditAvailable(customer: Customer) {
+  if (customer.creditLimit === null) return null;
+  const { orders, shops } = await cols();
+  const shop = await shops.findOne({ _id: customer.shopId });
+  if (!shop?.creditEnabled) return null;
+  const open = await orders.find({ shopId: customer.shopId, customerId: customer._id, payment: 'credit', status: { $in: ['placed', 'confirmed'] } });
+  return Math.max(0, customer.creditLimit - customer.balance - open.reduce((sum, o) => sum + (o.total ?? 0), 0));
+}
+
 // ---- customer tools ----
+
+const MAX_VERIFY_ATTEMPTS = 3;
+
+async function verifyCustomer(call: CallSession, args: Args) {
+  const { customers, calls } = await cols();
+  const already = await verifiedCustomer(call);
+  if (already) return { verified: true, name: already.name, note: 'Already verified on this call.' };
+  const attempts = call.verifyAttempts ?? 0;
+  if (attempts >= MAX_VERIFY_ATTEMPTS) {
+    return { verified: false, reason: 'Too many attempts. Continue as an unverified caller: no credit, and the shopkeeper confirms the order.' };
+  }
+  const spoken = String(args.phrase ?? '').trim();
+  if (!spoken) return { verified: false, reason: 'phrase is required' };
+  const matches = (await customers.find({ shopId: call.shopId })).filter((c) => phraseMatches(c.phrase, spoken));
+  if (matches.length !== 1) {
+    call.verifyAttempts = attempts + 1;
+    await calls.updateOne({ _id: call._id }, { $set: { verifyAttempts: call.verifyAttempts } });
+    const left = MAX_VERIFY_ATTEMPTS - call.verifyAttempts;
+    return {
+      verified: false,
+      attempts_left: left,
+      instruction:
+        left > 0
+          ? 'That phrase did not match. Ask them to say it again, or continue as an unverified caller.'
+          : 'No more attempts. Continue as an unverified caller: no credit, and the shopkeeper confirms the order.',
+    };
+  }
+  const customer = matches[0];
+  call.customerId = customer._id;
+  await calls.updateOne({ _id: call._id }, { $set: { customerId: customer._id } });
+
+  const offer = await shopOffer(call.shopId);
+  const { mine } = await orderCounts(call.shopId, customer._id);
+  const usual = [...mine.entries()]
+    .sort((a, b) => b[1].times - a[1].times)
+    .slice(0, 3)
+    .flatMap(([listingId, m]) => {
+      const o = offer.find((x) => x.listing._id === listingId);
+      return o ? [{ ...describe(o, call.cart), usual_quantity: m.qty }] : [];
+    });
+  const credit = await creditAvailable(customer);
+  return {
+    verified: true,
+    name: customer.name,
+    credit_available_rupees: credit,
+    usual_items: usual,
+    instruction: usual.length
+      ? `Greet ${customer.name} by name and offer their usual, e.g. "Your usual ${usual[0].name}, ${usual[0].usual_quantity}?" If it is out of stock, offer an in-stock alternative.`
+      : `Greet ${customer.name} by name and ask what they need.`,
+  };
+}
 
 async function searchProducts(call: CallSession, args: Args) {
   const query = String(args.query ?? '').trim();
@@ -95,9 +189,20 @@ async function searchProducts(call: CallSession, args: Args) {
     await recordMiss(call, query);
     return { matches: [], instruction: `"${query}" is not sold at this shop. Tell the customer briefly and ask if they need anything else.` };
   }
+  // Same match score: this caller's usual first, then what the shop sells most.
+  const { shop, mine } = await orderCounts(call.shopId, call.customerId);
+  const ordered = [...hits].sort(
+    (a, b) =>
+      b.score - a.score ||
+      (mine.get(b.item.listing._id)?.times ?? 0) - (mine.get(a.item.listing._id)?.times ?? 0) ||
+      (shop.get(b.item.listing._id) ?? 0) - (shop.get(a.item.listing._id) ?? 0),
+  );
   return {
-    matches: hits.map((h) => describe(h.item, call.cart)),
-    instruction: hits.length > 1 ? 'If more than one size or brand fits, ask the customer which one.' : undefined,
+    matches: ordered.map((h) => {
+      const usual = mine.get(h.item.listing._id);
+      return { ...describe(h.item, call.cart), ...(usual ? { customer_usually_orders: usual.qty } : {}) };
+    }),
+    instruction: hits.length > 1 ? 'If more than one size or brand fits, ask which one, suggesting the one the customer usually orders first.' : undefined,
   };
 }
 
@@ -176,7 +281,23 @@ async function placeOrder(call: CallSession, args: Args) {
     return { placed: true, order_number: existing?.number, note: 'Already placed on this call.' };
   }
   if (call.cart.length === 0) return { placed: false, reason: 'The order is empty.' };
-  const customerName = String(args.customer_name ?? '').trim() || 'Walk-in caller';
+  const customer = await verifiedCustomer(call);
+  const customerName = customer?.name ?? (String(args.customer_name ?? '').trim() || 'Walk-in caller');
+  const priced = call.cart.every((l) => l.price !== null);
+  const total = priced ? call.cart.reduce((sum, l) => sum + (l.price ?? 0) * l.qty, 0) : null;
+
+  const wantsCredit = args.use_credit === true || args.use_credit === 'true';
+  if (wantsCredit) {
+    let why: string | null = null;
+    if (!customer) why = 'only verified customers can use credit';
+    else if (total === null) why = 'some items have no price';
+    else {
+      const left = await creditAvailable(customer);
+      if (left === null) why = 'this customer has no credit at this shop';
+      else if (total > left) why = `only ${left} rupees of credit is left`;
+    }
+    if (why) return { placed: false, reason: `Credit not possible: ${why}. Ask if they will pay on delivery instead, then call place_order with use_credit false.` };
+  }
 
   // Take tracked stock now; undo if any line no longer has enough.
   const taken: OrderLine[] = [];
@@ -190,15 +311,18 @@ async function placeOrder(call: CallSession, args: Args) {
     taken.push(line);
   }
 
-  const priced = call.cart.every((l) => l.price !== null);
   const order: Order = {
     _id: newId(),
     shopId: call.shopId,
     number: await nextOrderNumber(call.shopId),
     customerName,
+    customerId: customer?._id,
+    verified: Boolean(customer),
+    payment: wantsCredit ? 'credit' : 'pay_on_delivery',
+    needsConfirmation: !customer || call.cart.some((l) => l.stock === 'not_checked'),
     note: String(args.note ?? '').trim() || undefined,
     lines: call.cart,
-    total: priced ? call.cart.reduce((s, l) => s + (l.price ?? 0) * l.qty, 0) : null,
+    total,
     status: 'placed',
     source: 'simulated_call',
     callId: call._id,
@@ -211,7 +335,8 @@ async function placeOrder(call: CallSession, args: Args) {
     placed: true,
     order_number: order.number,
     total_rupees: order.total,
-    needs_shopkeeper_confirmation: order.lines.some((l) => l.stock === 'not_checked'),
+    payment: order.payment,
+    needs_shopkeeper_confirmation: order.needsConfirmation,
   };
 }
 
@@ -220,20 +345,95 @@ async function placeOrder(call: CallSession, args: Args) {
 async function listOrders(call: CallSession, args: Args) {
   const status = args.status === 'all' ? 'all' : 'open';
   const { orders } = await cols();
-  const rows = await orders.find(status === 'all' ? { shopId: call.shopId } : { shopId: call.shopId, status: 'placed' }, { sort: { createdAt: -1 }, limit: 20 });
+  // Open orders oldest first (the packing queue); all orders newest first.
+  const rows = await orders.find(
+    status === 'all' ? { shopId: call.shopId } : { shopId: call.shopId, status: { $in: ['placed', 'confirmed'] } },
+    { sort: { createdAt: status === 'all' ? -1 : 1 }, limit: 20 },
+  );
+  return { status, count: rows.length, orders: rows.map(orderView) };
+}
+
+function orderView(o: Order) {
   return {
-    status,
-    count: rows.length,
-    orders: rows.map((o) => ({
-      order_number: o.number,
-      customer: o.customerName,
-      status: o.status,
-      placed_at: o.createdAt,
-      items: o.lines.map((l) => `${l.qty} × ${l.name}${l.stock === 'not_checked' ? ' (availability not checked)' : ''}`),
-      total: rupees(o.total),
-      note: o.note,
-    })),
+    order_number: o.number,
+    customer: o.customerName,
+    verified: o.verified ?? false,
+    status: o.status,
+    needs_confirmation: Boolean(o.needsConfirmation) && o.status === 'placed',
+    payment: o.payment ?? 'pay_on_delivery',
+    placed_at: o.createdAt,
+    items: o.lines.map((l) => `${l.qty} × ${l.name}${l.stock === 'not_checked' ? ' (availability not checked)' : ''}`),
+    total: rupees(o.total),
+    note: o.note,
   };
+}
+
+function orderNumber(args: Args) {
+  const n = Number(String(args.order_number ?? '').replace(/[^0-9]/g, ''));
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+async function getOrder(call: CallSession, args: Args) {
+  const number = orderNumber(args);
+  if (!number) return { error: 'order_number is required' };
+  const o = await (await cols()).orders.findOne({ shopId: call.shopId, number });
+  return o ? orderView(o) : { error: `No order #${number}` };
+}
+
+async function confirmOrderTool(call: CallSession, args: Args) {
+  const number = orderNumber(args);
+  if (!number) return { error: 'order_number is required' };
+  const r = await confirmOrder(call.shopId, { number });
+  return r.ok ? { confirmed: true, order: orderView(r.order) } : { confirmed: false, reason: r.reason };
+}
+
+async function fulfilOrderTool(call: CallSession, args: Args) {
+  const number = orderNumber(args);
+  if (!number) return { error: 'order_number is required' };
+  const r = await fulfilOrder(call.shopId, { number });
+  return r.ok
+    ? { fulfilled: true, order_number: number, added_to_customer_credit: r.order.payment === 'credit' ? rupees(r.order.total) : null }
+    : { fulfilled: false, reason: r.reason };
+}
+
+async function cancelOrderTool(call: CallSession, args: Args) {
+  const number = orderNumber(args);
+  if (!number) return { error: 'order_number is required' };
+  const r = await cancelOrder(call.shopId, { number });
+  return r.ok ? { cancelled: true, order_number: number, note: 'Tracked stock was put back.' } : { cancelled: false, reason: r.reason };
+}
+
+// ---- shopkeeper analytics tools ----
+
+async function dailySummary(call: CallSession, args: Args) {
+  const day = args.day === 'yesterday' ? 'yesterday' : 'today';
+  const { start, end } = istDay(new Date(), day === 'yesterday' ? 1 : 0);
+  const rows = await (await cols()).orders.find({ shopId: call.shopId });
+  return { day, ...summarize(rows.filter((o) => o.createdAt >= start && o.createdAt < end)) };
+}
+
+function windowDays(v: unknown, fallback: number) {
+  const n = Math.floor(Number(v ?? fallback));
+  return Number.isFinite(n) && n >= 1 && n <= 365 ? n : fallback;
+}
+
+async function topMissedItems(call: CallSession, args: Args) {
+  const days = windowDays(args.days, 7);
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const misses = (await (await cols()).misses.find({ shopId: call.shopId })).filter((m) => m.at >= since);
+  const items = topMissed(misses);
+  return {
+    days,
+    items,
+    instruction: items.length ? 'These were asked for but not sold here. Suggest stocking the top ones; find_product checks the catalog.' : 'Nothing was missed.',
+  };
+}
+
+async function topCustomersTool(call: CallSession, args: Args) {
+  const days = windowDays(args.days, 30);
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const rows = (await (await cols()).orders.find({ shopId: call.shopId })).filter((o) => o.createdAt >= since);
+  return { days, ...rankCustomers(rows, new Date()) };
 }
 
 
@@ -372,12 +572,20 @@ async function addNewProduct(call: CallSession, args: Args) {
 }
 
 const IMPL: Record<ToolName, (call: CallSession, args: Args) => Promise<unknown>> = {
+  verify_customer: verifyCustomer,
   search_products: searchProducts,
   add_to_order: addToOrder,
   remove_from_order: removeFromOrder,
   view_order: viewOrder,
   place_order: placeOrder,
   list_orders: listOrders,
+  get_order: getOrder,
+  confirm_order: confirmOrderTool,
+  mark_fulfilled: fulfilOrderTool,
+  cancel_order: cancelOrderTool,
+  daily_summary: dailySummary,
+  top_missed_items: topMissedItems,
+  top_customers: topCustomersTool,
   find_product: findProduct,
   update_stock: updateStock,
   add_new_product: addNewProduct,

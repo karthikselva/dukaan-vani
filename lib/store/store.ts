@@ -39,4 +39,5 @@ export const UNIQUE: Record<string, string[][]> = {
   shop_members: [['shopId', 'email']],
   listings: [['shopId', 'productId']],
   call_sessions: [['token']],
+  orders: [['shopId', 'number']],
 };

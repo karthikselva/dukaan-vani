@@ -36,13 +36,48 @@ admin) or customer. No passwords yet; disabled in production builds unless
 
 Seed data: 2 super admins, 3 shops (one with no inventory), 3 shopkeeper
 accounts (Ravi Stores has an owner and an admin, Meena owns two shops),
-4 customers, 40 global products, 2 shop-only products and 37 shop listings.
+4 customer logins, 104 global products, 2 shop-only products, 37 listings,
+5 shop customer records with secret phrases (e.g. Priya at Ravi Stores:
+"blue mango", ₹2000 credit), 7 past orders and some unmet demand.
+
+Seed data is versioned (`SEED_VERSION` in `lib/db.ts`): an existing database
+only receives what was added since it was seeded, so deleted rows don't come
+back. To add seed data, add it to `seed/*.json` and a new version step.
 
 - **Super admin**: `/admin/catalog`. Global catalog, shared by all shops.
 - **Shopkeeper**: `/shops/[id]`. Add from the catalog or add a shop-only
   product (never enters the global catalog), set price and stock (blank =
   not tracked), add/remove admins, see orders, "List my orders" by voice/text.
 - **Customer**: `/call`. Pick a shop, then Simulate call (voice or text).
+  The right-hand card shows your secret phrase if you're a customer there.
+
+Voice calls show a live transcript (from Agora's conversation history), the
+tool calls, and the order as it builds.
+
+## Caller identity and credit
+
+Phones send no caller ID, so callers say a **secret phrase** (set by the
+shopkeeper when adding the customer). Matching tolerates speech-to-text
+variation ("my phrase is blue mangoes" matches "blue mango"); 3 attempts per
+call. Verified callers are greeted by name, offered their **usual** items, and
+can order **on credit** within their limit (limit − balance − open credit
+orders) if the shop has credit on. Unverified callers can still order: no
+credit, and the shopkeeper must **confirm** the order before fulfilling it.
+Fulfilling a credit order adds it to the customer's balance; "Record" on the
+Customers card logs a payment.
+
+## Shop assistant (shopkeeper voice)
+
+| Say | Tool |
+| --- | --- |
+| "Received 150 packets of milk biscuits" / "I have 40 Nandini milk" | `find_product`, `update_stock` (add / set) |
+| "Add homemade pickle 250 gram, 10 pieces" | `add_new_product` (shop-only, near-duplicate check) |
+| "List my orders" → "packed" after each | `list_orders`, `confirm_order`, `mark_fulfilled`, `cancel_order` |
+| "How did we do today?" | `daily_summary` |
+| "What did people ask for that we don't have?" | `top_missed_items` |
+| "Who are my top customers?" | `top_customers` (incl. regulars gone quiet) |
+
+The shop page's **Today & trends** card shows the same numbers.
 
 ## How ordering works
 
@@ -55,6 +90,7 @@ All rules live in `lib/tools.ts`; voice and text use the same functions.
 | Stock not tracked (`qty` blank) | Added as is |
 | Shop has no inventory at all | Free-text item added, order flagged "confirm availability" |
 | Shop sells nothing matching | Told so; logged in `demand_misses` |
+| Order cancelled | Tracked stock goes back on the shelf |
 
 Voice: `POST /api/call/start` starts an Agora agent whose LLM calls
 `POST {PUBLIC_BASE_URL}/api/tools/<tool>` with a per-call bearer token. The
@@ -64,7 +100,10 @@ token fixes the shop and the role (customer tools vs `list_orders`).
 
 ```
 app/            pages, server actions (actions.ts), API routes
-lib/tools.ts    order tools (search, add, remove, view, place, list_orders)
+lib/tools.ts    all call tools (customer + shop assistant), role-gated
+lib/orders.ts   confirm / fulfil / cancel rules (shared with the shop page)
+lib/phrase.ts   secret-phrase normalising and matching
+lib/analytics.ts  day summary, missed items, top/lapsed customers (IST days)
 lib/agent.ts    Agora agent config, prompts, tool definitions
 lib/match.ts    fuzzy product matching (aliases, typos, pack sizes)
 lib/store/      Store interface + MongoDB and SQLite backends
@@ -72,3 +111,10 @@ seed/*.json     seed data (source of truth; edit directly)
 ```
 
 `pnpm test` runs the unit tests and `pnpm typecheck` runs the type check.
+
+## Not built yet
+
+- Languages other than English (needs `NEXT_SARVAM_API_KEY` / `NEXT_MURF_API_KEY`)
+- Auto-simulate (an LLM playing callers) needs an LLM key callable from the server
+- Real phone via the ESP32 XIAO bridge; on-device Wi-Fi setup
+- Real sign-in (simulated persona login until production)

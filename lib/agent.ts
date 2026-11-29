@@ -1,5 +1,5 @@
 import 'server-only';
-import { Agent, AgoraClient, Area, DeepgramSTT, ExpiresIn, MiniMaxTTS, OpenAI, type LlmTool } from 'agora-agents';
+import { Agent, AgoraClient, Area, DeepgramSTT, ExpiresIn, generateConvoAIToken, MiniMaxTTS, OpenAI, type LlmTool } from 'agora-agents';
 import { RtcRole, RtcTokenBuilder } from 'agora-token';
 import type { CallSession, Shop } from './types';
 
@@ -46,6 +46,9 @@ function tool(base: string, name: string, description: string, params: Record<st
 
 function customerTools(base: string) {
   return [
+    tool(base, 'verify_customer', "Check the caller's secret phrase. On success returns their name, credit and usual items.", {
+      phrase: { type: 'string', description: 'Exactly what the caller said as their secret phrase' },
+    }, ['phrase']),
     tool(base, 'search_products', 'Find items this shop sells that match what the customer asked for, with price and stock.', {
       query: { type: 'string', description: 'What the customer asked for, e.g. "nandini milk 500 ml" or "haalu"' },
     }, ['query']),
@@ -61,9 +64,10 @@ function customerTools(base: string) {
       confirm: { type: 'string', description: 'Always "yes"' },
     }),
     tool(base, 'place_order', 'Place the order once the customer has confirmed it.', {
-      customer_name: { type: 'string', description: "The customer's name" },
+      customer_name: { type: 'string', description: "The caller's name (not needed if verified)" },
+      use_credit: { type: 'boolean', description: 'true to put it on the verified customer\'s credit account' },
       note: { type: 'string', description: 'Optional delivery or packing note' },
-    }, ['customer_name']),
+    }),
   ];
 }
 
@@ -71,6 +75,27 @@ function shopkeeperTools(base: string) {
   return [
     tool(base, 'list_orders', "List this shop's orders, newest first.", {
       status: { type: 'string', enum: ['open', 'all'], description: '"open" = not yet fulfilled (default); "all" = every order' },
+    }),
+    tool(base, 'get_order', 'Read one order by its number.', {
+      order_number: { type: 'number', description: 'Order number' },
+    }, ['order_number']),
+    tool(base, 'confirm_order', 'Confirm an order that needs confirmation (unverified caller or availability not checked).', {
+      order_number: { type: 'number', description: 'Order number' },
+    }, ['order_number']),
+    tool(base, 'mark_fulfilled', 'Mark an order as packed and handed over. Credit orders are added to the customer balance.', {
+      order_number: { type: 'number', description: 'Order number' },
+    }, ['order_number']),
+    tool(base, 'cancel_order', 'Cancel an order; tracked stock goes back.', {
+      order_number: { type: 'number', description: 'Order number' },
+    }, ['order_number']),
+    tool(base, 'daily_summary', "Today's (or yesterday's) orders, items, value, fulfilled vs pending.", {
+      day: { type: 'string', enum: ['today', 'yesterday'], description: 'Which day; default today' },
+    }),
+    tool(base, 'top_missed_items', 'What callers asked for that the shop does not sell.', {
+      days: { type: 'number', description: 'Look-back window in days; default 7' },
+    }),
+    tool(base, 'top_customers', 'Most frequent customers, and regulars who stopped ordering.', {
+      days: { type: 'number', description: 'Look-back window in days; default 30' },
     }),
     tool(base, 'find_product', "Find a product in this shop's stock and in the global catalog, before updating stock.", {
       query: { type: 'string', description: 'What the shopkeeper named, e.g. "milk biscuits" or "nandini milk 500 ml"' },
@@ -98,26 +123,40 @@ const VOICE_RULES = `This is a phone call. Reply in one or two short sentences, 
 function customerPrompt(shop: Shop) {
   return `You take phone orders for "${shop.name}", a neighbourhood kirana shop${shop.address ? ` at ${shop.address}` : ''}.
 ${VOICE_RULES}
+Who is calling:
+- The greeting asks for their secret phrase. When they say one, call verify_customer with exactly what they said.
+- If verified, greet them by name and offer their usual items from the result.
+- If it does not match, let them try again (the tool says how many tries are left). If they have no phrase or run out of tries, carry on as an unverified caller: take the order normally, ask their name at the end, and tell them the shopkeeper will confirm the order.
 How to take the order:
-- For every item the customer mentions, call search_products first. Never guess whether something is in stock or what it costs; use only tool results.
-- If several sizes or brands match, ask which one, naming at most three.
-- Call add_to_order with the item_id and quantity. If it says out of stock or not enough, tell the customer and offer the alternatives it returns.
+- For every item, call search_products first. Never guess stock or prices; use only tool results.
+- If several sizes or brands match, ask which one (at most three), suggesting the one they usually order.
+- Call add_to_order with the item_id and quantity. If it is out of stock or short, say so and offer the alternatives it returns.
 - If an item isn't sold here, say so in a few words and move on.
 - If search_products says the shop has no inventory loaded, call add_to_order with item_name and quantity, and say the shopkeeper will confirm availability.
-- When the customer says that's all, call view_order and read the order back, ask for their name, then call place_order. Tell them their order number, thank them and say goodbye.`;
+Finishing:
+- When they say that's all, call view_order and read the order back.
+- If they are verified and credit_available_rupees is a number that covers the total, ask "Shall I put it on your account?" and pass use_credit true if yes. Otherwise it is pay on delivery.
+- Call place_order, tell them the order number, thank them and say goodbye.`;
 }
 
 function shopkeeperPrompt(shop: Shop) {
-  return `You are the voice assistant for the owner and staff of "${shop.name}". You update stock and read out orders.
+  return `You are the voice assistant for the owner and staff of "${shop.name}". You help with stock, packing orders and the day's numbers.
 ${VOICE_RULES}
 Stock:
 - When they name a product and a number ("150 packets of milk biscuits"), call find_product first. Never invent ids.
 - If several products or pack sizes match, ask which one, naming at most three.
-- "Received", "got", "add" or "more" means mode "add". "I have", "there are", "total" or a stock count means mode "set". If it is unclear, ask "add to stock, or is that the total?"
-- Call update_stock with the item_id (already in the shop) or catalog_id (from the catalog). Then confirm in one sentence, e.g. "Milk Bikis 100 gram, now 300 in stock."
+- "Received", "got", "add" or "more" means mode "add". "I have", "there are", "total" or a stock count means mode "set". If unclear, ask "add to stock, or is that the total?"
+- Call update_stock with the item_id (already in the shop) or catalog_id (from the catalog), then confirm in one sentence.
 - If nothing matches, confirm the name and pack size, then call add_new_product. If it returns similar products, ask whether it is one of them; only if not, call it again with confirm_new true.
-Orders:
-- When they ask about orders, call list_orders (status "open" unless they ask for all orders). Say how many first, then go through them one at a time: order number, customer name and items. After each one ask whether to continue.`;
+Orders and packing:
+- "List my orders": call list_orders (status "open" unless they ask for all). Say how many, then go one at a time, oldest first: order number, customer, items. Mention if it needs confirming or is on credit.
+- After reading an order, wait while they pack. "Done", "packed" or "fulfilled" means call mark_fulfilled for that order; then offer the next one.
+- An order that needs confirmation (unverified caller or availability not checked) must be confirmed first: ask "Shall I confirm it?" and call confirm_order.
+- "Cancel" means cancel_order, after checking which order number.
+End of day:
+- "How did we do today?": call daily_summary and give orders, value, fulfilled versus pending.
+- "What did people ask for that we don't have?": call top_missed_items.
+- "Who are my top customers?": call top_customers; also mention regulars who stopped ordering.`;
 }
 
 export function rtcToken(channel: string, uid: string) {
@@ -131,8 +170,8 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
   const client = new AgoraClient({ area: Area.US, appId: appId!, appCertificate: appCertificate! });
   const isCustomer = call.kind === 'customer';
   const greeting = isCustomer
-    ? `Namaskara! Thank you for calling ${shop.name}. What would you like to order today?`
-    : `Hello! I can update your stock or read out your orders. What would you like to do?`;
+    ? `Namaskara! Thank you for calling ${shop.name}. Please tell me your secret phrase, or just tell me what you need.`
+    : `Hello! I can update stock, go through your orders for packing, or tell you how today went. What would you like?`;
 
   const agent = new Agent({
     client,
@@ -172,6 +211,24 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
     expiresIn: ExpiresIn.hours(1),
   });
   return session.start();
+}
+
+export type TranscriptLine = { role: 'user' | 'assistant'; text: string };
+
+/** What has been said so far on a running agent (Agora keeps it only while the agent runs). */
+export async function agentTranscript(agentId: string, channel: string): Promise<TranscriptLine[] | null> {
+  const { appId, appCertificate } = agoraConfig();
+  if (!appId || !appCertificate) return null;
+  const client = new AgoraClient({ area: Area.US, appId, appCertificate });
+  try {
+    const token = generateConvoAIToken({ appId, appCertificate, channelName: channel, uid: 0, tokenExpire: 300 });
+    const res = await client.agents.getHistory({ appid: appId, agentId }, { headers: { Authorization: `agora token=${token}` } });
+    return (res.contents ?? [])
+      .filter((c) => c.content && (c.role === 'user' || c.role === 'assistant'))
+      .map((c) => ({ role: c.role as 'user' | 'assistant', text: c.content! }));
+  } catch {
+    return null; // agent already gone, or a transient error: keep what we had
+  }
 }
 
 export async function stopAgent(agentId: string) {

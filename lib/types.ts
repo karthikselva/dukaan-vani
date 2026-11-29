@@ -19,6 +19,8 @@ export interface User extends Doc {
 export interface Shop extends Doc {
   name: string;
   address?: string;
+  /** Lets verified customers order on credit, up to their limit. */
+  creditEnabled?: boolean;
   createdBy: string;
   createdAt: string;
 }
@@ -29,6 +31,25 @@ export interface ShopMember extends Doc {
   email: string;
   role: 'owner' | 'admin';
   addedAt: string;
+}
+
+/**
+ * A shop's regular customer, added by the shopkeeper. Callers prove who they
+ * are with the secret phrase (phone calls carry no caller ID).
+ */
+export interface Customer extends Doc {
+  shopId: string;
+  name: string;
+  /** Stored normalised (lowercase words) so spoken variants still match; see lib/phrase.ts. */
+  phrase: string;
+  /** null = no credit for this customer. */
+  creditLimit: number | null;
+  /** Amount owed to the shop, in rupees. Grows when a credit order is fulfilled. */
+  balance: number;
+  language?: string;
+  /** Links a simulated-login customer to this record (for the phrase hint on /call). */
+  email?: string;
+  createdAt: string;
 }
 
 /**
@@ -85,6 +106,9 @@ export interface CallSession extends Doc {
   token: string;
   shopId: string;
   kind: 'customer' | 'shopkeeper';
+  /** Set once the caller says a matching secret phrase. */
+  customerId?: string;
+  verifyAttempts?: number;
   mode: 'voice' | 'text';
   userId: string;
   channel?: string;
@@ -92,29 +116,45 @@ export interface CallSession extends Doc {
   cart: OrderLine[];
   orderId?: string;
   events: ToolEvent[];
+  /** Voice calls: what was said, saved from Agora when the call ends. */
+  transcript?: { role: 'user' | 'assistant'; text: string }[];
   createdAt: string;
   expiresAt: string;
   endedAt?: string;
 }
 
+export type OrderStatus = 'placed' | 'confirmed' | 'fulfilled' | 'cancelled';
+
 export interface Order extends Doc {
   shopId: string;
   number: number;
   customerName: string;
+  /** Present when the caller verified with their secret phrase. */
+  customerId?: string;
+  verified: boolean;
+  payment: 'credit' | 'pay_on_delivery';
+  /**
+   * Unverified callers and items whose availability wasn't checked need the
+   * shopkeeper to confirm before the order can be fulfilled.
+   */
+  needsConfirmation: boolean;
   note?: string;
   lines: OrderLine[];
   /** null when any line has no price. */
   total: number | null;
-  status: 'placed' | 'fulfilled';
-  source: 'simulated_call';
-  callId: string;
+  status: OrderStatus;
+  source: 'simulated_call' | 'seed';
+  callId?: string;
   createdAt: string;
+  confirmedAt?: string;
+  fulfilledAt?: string;
+  cancelledAt?: string;
 }
 
 /** Something a caller asked for that the shop doesn't list. */
 export interface DemandMiss extends Doc {
   shopId: string;
   query: string;
-  callId: string;
+  callId?: string;
   at: string;
 }

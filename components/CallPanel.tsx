@@ -5,7 +5,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CallSession, Order } from '@/lib/types';
 import { Badge, btn, btnGhost, input, rupees } from './ui';
 
-type Snapshot = { call: Omit<CallSession, 'token'>; order: Order | null };
+type Snapshot = { call: Omit<CallSession, 'token'>; order: Order | null; transcript: { role: 'user' | 'assistant'; text: string }[] };
+type Tool = (n: string, a: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+
+/** Tools whose effects show on the shop page (stock, orders), so it re-renders after them. */
+const PAGE_CHANGING = new Set(['update_stock', 'add_new_product', 'confirm_order', 'mark_fulfilled', 'cancel_order', 'place_order']);
 type Match = { item_id: string; name: string; price_rupees: number | null; stock: string; can_order: boolean };
 type Rtc = { leave: () => Promise<void>; mic: { setMuted: (m: boolean) => Promise<void>; close: () => void } };
 
@@ -31,8 +35,8 @@ export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; k
     if (!r.ok) return;
     const data: Snapshot = await r.json();
     setSnap(data);
-    // Shopkeeper tools change stock: re-render the shop page's tables when new ones ran.
-    const changed = data.call.events.slice(seenEvents.current).some((e) => e.tool === 'update_stock' || e.tool === 'add_new_product');
+    // Re-render the server-rendered tables (stock, orders) when a tool changed them.
+    const changed = data.call.events.slice(seenEvents.current).some((e) => PAGE_CHANGING.has(e.tool));
     seenEvents.current = data.call.events.length;
     if (changed) router.refresh();
   }, [router]);
@@ -168,18 +172,22 @@ export function CallPanel({ shopId, kind, voiceConfigured }: { shopId: string; k
       {status === 'live' && mode === 'voice' && (
         <p className="text-xs text-stone-500">
           {kind === 'customer'
-            ? 'Try: “Two packets of Nandini milk and one Parle-G… that’s all, my name is Priya.”'
-            : 'Try: “Received 150 packets of Milk Bikis 100 gram.” or “List my orders.”'}
+            ? 'Try: “My phrase is blue mango” (Priya at Ravi Stores), then “my usual”, “one Parle-G… that’s all, on my account.”'
+            : 'Try: “Received 150 packets of Milk Bikis 100 gram”, “List my orders” then “packed”, or “How did we do today?”'}
         </p>
       )}
 
+      {snap && mode === 'voice' && <Transcript lines={snap.transcript} />}
       {snap && kind === 'customer' && <CartView snap={snap} />}
       {snap && <ToolLog snap={snap} />}
     </div>
   );
 }
 
-function CustomerTextControls({ tool, placed }: { tool: (n: string, a: Record<string, unknown>) => Promise<Record<string, unknown> | null>; placed: boolean }) {
+function CustomerTextControls({ tool, placed }: { tool: Tool; placed: boolean }) {
+  const [phrase, setPhrase] = useState('');
+  const [who, setWho] = useState<{ name: string; credit: number | null } | null>(null);
+  const [useCredit, setUseCredit] = useState(false);
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState<Match[]>([]);
   const [noInventory, setNoInventory] = useState(false);
@@ -201,9 +209,35 @@ function CustomerTextControls({ tool, placed }: { tool: (n: string, a: Record<st
     if (r?.added) setMatches([]);
   }
 
+  async function verify(e: React.FormEvent) {
+    e.preventDefault();
+    const r = await tool('verify_customer', { phrase });
+    if (r?.verified) {
+      setWho({ name: String(r.name), credit: (r.credit_available_rupees as number | null) ?? null });
+      const usual = (r.usual_items as Match[] | undefined) ?? [];
+      setMatches(usual);
+      setMessage(usual.length ? `Welcome back, ${r.name}. Your usual:` : `Welcome back, ${r.name}.`);
+    } else {
+      setMessage(String(r?.instruction ?? r?.reason ?? 'Not verified'));
+    }
+  }
+
   if (placed) return null;
   return (
     <div className="space-y-3 rounded-lg border border-stone-200 bg-stone-50 p-3">
+      {who ? (
+        <p className="text-sm">
+          <Badge tone="green">verified</Badge> {who.name}
+          {who.credit !== null && <span className="text-stone-500"> · credit left {rupees(who.credit)}</span>}
+        </p>
+      ) : (
+        <form onSubmit={verify} className="flex gap-2">
+          <input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder="Secret phrase (optional), e.g. blue mango" className={`${input} flex-1`} />
+          <button className={btnGhost} disabled={!phrase.trim()}>
+            Verify
+          </button>
+        </form>
+      )}
       <form onSubmit={search} className="flex gap-2">
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask for an item, e.g. haalu, atta 5 kg" className={`${input} flex-1`} />
         <input type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value)))} className={`${input} w-16`} title="Quantity" />
@@ -230,12 +264,17 @@ function CustomerTextControls({ tool, placed }: { tool: (n: string, a: Record<st
           </li>
         ))}
       </ul>
-      <div className="flex gap-2 border-t border-stone-200 pt-3">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer name" className={`${input} flex-1`} />
+      <div className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-3">
+        {!who && <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer name" className={`${input} flex-1`} />}
+        {who && who.credit !== null && (
+          <label className="flex flex-1 items-center gap-2 text-sm">
+            <input type="checkbox" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} /> Put on my account (credit)
+          </label>
+        )}
         <button
           className={btn}
           onClick={async () => {
-            const r = await tool('place_order', { customer_name: name });
+            const r = await tool('place_order', { customer_name: name, use_credit: useCredit });
             setMessage(r?.placed ? null : String(r?.reason ?? 'Not placed'));
           }}
         >
@@ -248,8 +287,11 @@ function CustomerTextControls({ tool, placed }: { tool: (n: string, a: Record<st
 
 type StockMatch = { item_id?: string; catalog_id?: string; name: string; stock?: number | string; price_rupees?: number | null; mrp_rupees?: number | null };
 
-function ShopkeeperTextControls({ tool }: { tool: (n: string, a: Record<string, unknown>) => Promise<Record<string, unknown> | null> }) {
-  const [result, setResult] = useState<{ count: number; orders: { order_number: number; customer: string; items: string[]; total: string; status: string }[] } | null>(null);
+type OrderRow = { order_number: number; customer: string; items: string[]; total: string; status: string; needs_confirmation: boolean; payment: string; verified: boolean };
+
+function ShopkeeperTextControls({ tool }: { tool: Tool }) {
+  const [result, setResult] = useState<{ status: string; count: number; orders: OrderRow[] } | null>(null);
+  const [report, setReport] = useState<{ title: string; data: Record<string, unknown> } | null>(null);
   const [query, setQuery] = useState('');
   const [qty, setQty] = useState(10);
   const [matches, setMatches] = useState<StockMatch[] | null>(null);
@@ -327,16 +369,67 @@ function ShopkeeperTextControls({ tool }: { tool: (n: string, a: Record<string, 
         {result && (
           <div className="text-sm">
             <p className="mb-1 font-medium">{result.count} orders</p>
-            <ol className="space-y-1">
+            <ol className="space-y-2">
               {result.orders.map((o) => (
-                <li key={o.order_number}>
-                  #{o.order_number} {o.customer}: {o.items.join(', ')} · {o.total} <Badge>{o.status}</Badge>
+                <li key={o.order_number} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    #{o.order_number} {o.customer}: {o.items.join(', ')} · {o.total} <Badge>{o.status}</Badge>
+                    {o.payment === 'credit' && <Badge tone="blue">credit</Badge>}
+                    {!o.verified && <Badge tone="red">unverified</Badge>}
+                  </span>
+                  {(o.status === 'placed' || o.status === 'confirmed') && (
+                    <span className="flex gap-1">
+                      {o.needs_confirmation ? (
+                        <button className={btnGhost} onClick={async () => { await tool('confirm_order', { order_number: o.order_number }); setResult((await tool('list_orders', { status: result.status })) as never); }}>
+                          “Confirm”
+                        </button>
+                      ) : (
+                        <button className={btnGhost} onClick={async () => { await tool('mark_fulfilled', { order_number: o.order_number }); setResult((await tool('list_orders', { status: result.status })) as never); }}>
+                          “Packed”
+                        </button>
+                      )}
+                      <button className={btnGhost} onClick={async () => { await tool('cancel_order', { order_number: o.order_number }); setResult((await tool('list_orders', { status: result.status })) as never); }}>
+                        “Cancel”
+                      </button>
+                    </span>
+                  )}
                 </li>
               ))}
             </ol>
           </div>
         )}
       </div>
+      <div className="space-y-2 border-t border-stone-200 pt-3">
+        <p className="text-xs font-semibold uppercase text-stone-500">End of day</p>
+        <div className="flex flex-wrap gap-2">
+          {([
+            ['“How did we do today?”', 'daily_summary', {}],
+            ['“What did people ask for?”', 'top_missed_items', {}],
+            ['“Top customers?”', 'top_customers', {}],
+          ] as const).map(([label, name, args]) => (
+            <button key={name} className={btnGhost} onClick={async () => setReport({ title: label, data: (await tool(name, args)) ?? {} })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {report && (
+          <pre className="max-h-48 overflow-auto rounded bg-white p-2 text-xs text-stone-700">{JSON.stringify(report.data, null, 2)}</pre>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Transcript({ lines }: { lines: Snapshot['transcript'] }) {
+  if (lines.length === 0) return <p className="text-xs text-stone-400">Transcript appears here as you talk.</p>;
+  return (
+    <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-stone-200 p-3 text-sm">
+      {lines.map((l, i) => (
+        <p key={i} className={l.role === 'assistant' ? 'text-emerald-900' : 'text-stone-700'}>
+          <span className="mr-1 text-xs font-semibold uppercase text-stone-400">{l.role === 'assistant' ? 'Agent' : 'You'}</span>
+          {l.text}
+        </p>
+      ))}
     </div>
   );
 }
