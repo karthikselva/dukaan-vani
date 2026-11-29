@@ -122,6 +122,15 @@ export interface CallSession extends Doc {
   transcript?: { role: 'user' | 'assistant'; text: string }[];
   createdAt: string;
   expiresAt: string;
+  /**
+   * Voice: the server heard a goodbye in the transcript (lib/hangup.ts) and the
+   * call should end. The browser hangs up once the agent stops speaking.
+   */
+  hangupAt?: string;
+  /** Who said it and what, for the call log. */
+  hangup?: { by: 'caller' | 'agent'; phrase: string };
+  /** Transcript lines already checked for a goodbye and final (all but the newest, which may still grow). */
+  transcriptChecked?: number;
   endedAt?: string;
 }
 

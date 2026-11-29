@@ -28,6 +28,9 @@ export function useCall({ shopId, kind, languages, defaultLanguage = 'en' }: { s
   const [muted, setMuted] = useState(false);
   const [agentLevel, setAgentLevel] = useState(0);
   const rtc = useRef<Rtc | null>(null);
+  /** The agent's voice, to tell when it has finished its goodbye. */
+  const agentAudio = useRef<{ getVolumeLevel: () => number } | null>(null);
+  const hangingUp = useRef(false);
   const router = useRouter();
   const seenEvents = useRef(0);
 
@@ -53,13 +56,44 @@ export function useCall({ shopId, kind, languages, defaultLanguage = 'en' }: { s
 
   useEffect(() => () => void rtc.current?.leave(), []);
 
+  // The server heard a goodbye (lib/hangup.ts): let the agent finish speaking, then hang up.
+  const hangupAt = snap?.call.hangupAt;
+  useEffect(() => {
+    if (!hangupAt || status !== 'live' || hangingUp.current) return;
+    hangingUp.current = true;
+    const started = Date.now();
+    let heard = false;
+    let quietSince = Date.now();
+    const t = setInterval(() => {
+      const level = agentAudio.current?.getVolumeLevel() ?? 0;
+      if (level > 0.05) {
+        heard = true;
+        quietSince = Date.now();
+      }
+      const waited = Date.now() - started;
+      const quiet = Date.now() - quietSince;
+      // Agent spoke and then 1.2 s of silence; or no speech within 8 s (nothing more to say;
+      // a reply to the caller's bye can take a few seconds to start);
+      // or a hard cap so the line never stays open.
+      if ((heard && quiet > 1200) || (!heard && waited > 8000) || waited > 15000) {
+        clearInterval(t);
+        void end();
+      }
+    }, 200);
+    return () => clearInterval(t);
+    // end() is recreated each render; it only needs the current callId, which is stable during a call.
+  }, [hangupAt, status]);
+
   async function joinVoice({ appId, channel, token, uid }: { appId: string; channel: string; token: string; uid: string }) {
     const AgoraRTC = (await import('agora-rtc-sdk-ng')).default;
     AgoraRTC.setLogLevel(3);
     const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
     client.on('user-published', async (user, mediaType) => {
       await client.subscribe(user, mediaType);
-      if (mediaType === 'audio') user.audioTrack?.play();
+      if (mediaType === 'audio' && user.audioTrack) {
+        user.audioTrack.play();
+        agentAudio.current = user.audioTrack;
+      }
     });
     client.enableAudioVolumeIndicator();
     client.on('volume-indicator', (vols) => {
@@ -84,6 +118,8 @@ export function useCall({ shopId, kind, languages, defaultLanguage = 'en' }: { s
     setMode(m);
     setMuted(false);
     setStatus('starting');
+    hangingUp.current = false;
+    agentAudio.current = null;
     try {
       const r = await fetch('/api/call/start', {
         method: 'POST',
