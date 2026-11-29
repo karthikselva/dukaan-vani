@@ -57,6 +57,20 @@ export function agoraConfig() {
   return { appId, appCertificate, configured: Boolean(appId && appCertificate) };
 }
 
+/**
+ * Agora's global gateway (api.agora.io), as the Receptionist project uses: it routes
+ * to the nearest region. `area: Area.US` alone pins every request to the US gateways
+ * and some agents died at start ("RTC connection error"). The SDK reads this env var
+ * when a client is created; an explicit AGORA_AGENTS_API_BASE_URL still wins.
+ */
+const AGORA_GLOBAL_API = 'https://api.agora.io';
+
+function agoraClient() {
+  const { appId, appCertificate } = agoraConfig();
+  process.env.AGORA_AGENTS_API_BASE_URL ||= AGORA_GLOBAL_API;
+  return new AgoraClient({ area: Area.US, appId: appId!, appCertificate: appCertificate! });
+}
+
 /** Public origin Agora can reach. Falls back to the request origin when that is already public https. */
 export function publicBaseUrl(requestOrigin: string) {
   const env = process.env.PUBLIC_BASE_URL?.trim();
@@ -229,8 +243,7 @@ export function rtcToken(channel: string, uid: string) {
 }
 
 export async function startAgent(call: CallSession, shop: Shop, userUid: string, base: string) {
-  const { appId, appCertificate } = agoraConfig();
-  const client = new AgoraClient({ area: Area.US, appId: appId!, appCertificate: appCertificate! });
+  const client = agoraClient();
   const isCustomer = call.kind === 'customer';
   const lang = language(call.language);
   const greeting = GREETINGS[lang.code][isCustomer ? 'customer' : 'shopkeeper'].replace('{shop}', shop.name);
@@ -249,8 +262,10 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
         end_of_speech: { mode: 'vad', vad_config: { silence_duration_ms: 700 } },
       },
     },
-    advancedFeatures: { enable_rtm: true, enable_tools: true },
-    parameters: { audio_scenario: 'chorus', data_channel: 'rtm', enable_error_message: true },
+    // No RTM: nothing in the app reads it (the transcript comes from the REST history), and it
+    // was one more connection the agent had to make at start. Matches the Receptionist setup.
+    advancedFeatures: { enable_tools: true },
+    parameters: { audio_scenario: 'chorus', enable_error_message: true },
   })
     .withStt(stt)
     .withLlm(
@@ -282,7 +297,7 @@ export type TranscriptLine = { role: 'user' | 'assistant'; text: string };
 export async function agentTranscript(agentId: string, channel: string): Promise<TranscriptLine[] | null> {
   const { appId, appCertificate } = agoraConfig();
   if (!appId || !appCertificate) return null;
-  const client = new AgoraClient({ area: Area.US, appId, appCertificate });
+  const client = agoraClient();
   try {
     const token = generateConvoAIToken({ appId, appCertificate, channelName: channel, uid: 0, tokenExpire: 300 });
     const res = await client.agents.getHistory({ appid: appId, agentId }, { headers: { Authorization: `agora token=${token}` } });
@@ -295,8 +310,7 @@ export async function agentTranscript(agentId: string, channel: string): Promise
 }
 
 export async function stopAgent(agentId: string) {
-  const { appId, appCertificate } = agoraConfig();
-  const client = new AgoraClient({ area: Area.US, appId: appId!, appCertificate: appCertificate! });
+  const client = agoraClient();
   try {
     await client.stopAgent(agentId);
   } catch (e) {
