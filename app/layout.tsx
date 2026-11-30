@@ -36,7 +36,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   const db = (
     <span title={s.where}>
-      <Badge tone={s.kind === 'mongodb' ? 'green' : 'amber'}>{s.kind === 'mongodb' ? 'MongoDB' : 'SQLite (local fallback)'}</Badge>
+      <Badge tone="green">MongoDB</Badge>
     </span>
   );
   const persona = user?.isSuperAdmin ? 'super admin' : isShopkeeper ? 'shopkeeper' : 'customer';

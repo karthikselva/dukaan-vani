@@ -41,7 +41,7 @@ function wrap<T extends Doc>(name: string, c: Collection<T>): Coll<T> {
   };
 }
 
-/** Connects or throws within ~5 s, so a bad URI falls back to SQLite quickly. */
+/** Connects or throws within ~5 s, so a bad or unreachable URI fails fast. */
 export async function openMongo(uri: string, dbName: string): Promise<Store> {
   const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000 });
   await client.connect();
@@ -59,7 +59,6 @@ export async function openMongo(uri: string, dbName: string): Promise<Store> {
   ]);
   const counters = db.collection<{ _id: string; seq: number }>('counters');
   return {
-    kind: 'mongodb',
     where: `MongoDB database "${dbName}"`,
     coll: <T extends Doc>(name: string) => wrap<T>(name, db.collection<T>(name)),
     increment: async (key) => {

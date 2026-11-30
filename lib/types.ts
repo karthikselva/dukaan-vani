@@ -1,6 +1,6 @@
 /**
  * Documents as stored. Ids are 24-char hex strings and dates are ISO strings,
- * so the same shapes work in MongoDB and in the SQLite fallback.
+ * so the same shapes work in MongoDB and in JSON seed files.
  * Every shop-owned document carries `shopId` (the tenant key).
  */
 
