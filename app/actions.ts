@@ -6,6 +6,8 @@ import { clearSession, ensureUser, loginAs, normalizeEmail, requireShopAdmin, re
 import { CATEGORIES } from '@/lib/categories';
 import { language } from '@/lib/languages';
 import { cols, isId, newId, now, SEED } from '@/lib/db';
+import { saveDeviceSettings } from '@/lib/device-settings';
+import { TUNE_FIELDS } from '@/lib/device-tune';
 import { cancelOrder, confirmOrder, fulfilOrder } from '@/lib/orders';
 import { isStrongEnough, normalizePhrase, phraseMatches } from '@/lib/phrase';
 import { DuplicateKeyError } from '@/lib/store/store';
@@ -371,4 +373,19 @@ export async function removeCustomer(f: FormData) {
   if (c.balance > 0) fail(path, `${c.name} still owes ₹${c.balance}; record the payment first`);
   await customers.deleteOne({ _id: c._id });
   revalidatePath(`/shops/${shopId}`);
+}
+
+/** /admin/phone: save phone-line audio settings; the chip picks them up within ~20 s or at the next call. */
+export async function savePhoneSettings(f: FormData) {
+  await requireSuperAdmin();
+  const tune: Record<string, number> = {};
+  for (const field of TUNE_FIELDS) {
+    if (field.bits) tune[field.key] = f.getAll(field.key).reduce<number>((m, v) => m | Number(v), 0);
+    else if (field.bool) tune[field.key] = f.get(field.key) ? 1 : 0;
+    else if (f.get(field.key) !== null && f.get(field.key) !== '') tune[field.key] = Number(f.get(field.key));
+  }
+  if (f.get('reset')) for (const field of TUNE_FIELDS) tune[field.key] = field.def;
+  await saveDeviceSettings({ tune, language: String(f.get('language') ?? '') }, 'website');
+  revalidatePath('/admin/phone');
+  redirect('/admin/phone?saved=1');
 }

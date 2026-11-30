@@ -4,6 +4,7 @@ import { newCallToken } from '@/lib/calls';
 import { watchPhoneCall } from '@/lib/callwatch';
 import { cols, isId, newId, now } from '@/lib/db';
 import { deviceAuthorized, deviceStartBody } from '@/lib/device-contract';
+import { chipPayload, getDeviceSettings } from '@/lib/device-settings';
 import { language } from '@/lib/languages';
 import type { CallSession } from '@/lib/types';
 
@@ -15,8 +16,9 @@ import type { CallSession } from '@/lib/types';
  * After replying, the function keeps running (after()) to watch the transcript and hang up
  * on a goodbye, since no browser polls a phone call. The firmware caps a call at 5 minutes.
  *
- * Env: DEVICE_SECRET (required), DEVICE_SHOP_ID (default: the oldest shop),
- * DEVICE_LANGUAGE (call language code, default "en").
+ * Env: DEVICE_SECRET (required), DEVICE_SHOP_ID (default: the oldest shop).
+ * Language and audio/turn-taking settings: /admin/phone (lib/device-settings.ts); the reply
+ * carries them to the chip as `tune`.
  */
 export const maxDuration = 300;
 const WATCH_MS = (maxDuration - 10) * 1000;
@@ -40,7 +42,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'shop not found' }, { status: 500 });
   }
 
-  const lang = language(process.env.DEVICE_LANGUAGE?.trim() || 'en');
+  const settings = await getDeviceSettings();
+  const lang = language(settings.language);
   const call: CallSession = {
     _id: newId(),
     token: newCallToken(),
@@ -52,6 +55,7 @@ export async function POST(req: NextRequest) {
     userId: 'phone-line',
     cart: [],
     events: [],
+    audio: { tune: { ...settings.tune }, settingsVersion: settings.version },
     createdAt: now(),
     expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
   };
@@ -59,9 +63,14 @@ export async function POST(req: NextRequest) {
   await calls.insertOne(call);
 
   try {
-    const agentId = await startAgent(call, shop, String(DEVICE_UID), base, { device: true });
+    const agentId = await startAgent(call, shop, String(DEVICE_UID), base, {
+      device: true,
+      interruptMs: settings.tune.interrupt_ms,
+      silenceMs: settings.tune.silence_ms,
+      speechThreshold: settings.tune.speech_threshold,
+    });
     await calls.updateOne({ _id: call._id }, { $set: { agentId } });
-    const body = deviceStartBody({ agent_id: agentId, app_id: appId!, channel: call.channel, token: deviceRtcToken(call.channel), uid: DEVICE_UID });
+    const body = deviceStartBody({ agent_id: agentId, app_id: appId!, channel: call.channel, token: deviceRtcToken(call.channel), uid: DEVICE_UID, tune: chipPayload(settings) });
     console.log(`[device/start] call ${call._id} shop "${shop.name}" (${lang.code}) agent ${agentId}`);
     after(() => watchPhoneCall(call._id, Date.now() + WATCH_MS).catch((e) => console.error('[device/watch]', e)));
     return NextResponse.json(body);

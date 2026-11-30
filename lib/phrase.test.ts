@@ -34,3 +34,15 @@ test('a phrase needs two real words', () => {
   assert.ok(!isStrongEnough('mango'));
   assert.ok(!isStrongEnough('my secret phrase'));
 });
+
+test('phone-line speech-to-text: sound-alike words match (live call 2026-11-30)', () => {
+  // Real call over the ESP32 phone line: "silver tiffin" was transcribed "Silver Tefan."
+  assert.ok(phraseMatches(normalizePhrase('silver tiffin'), 'Silver Tefan.'));
+  assert.ok(phraseMatches(normalizePhrase('blue mango'), 'blue mangu'));
+  assert.ok(phraseMatches(normalizePhrase('temple bell'), 'tempal bell'));
+  // Still rejects different words with other consonants or another first letter.
+  assert.ok(!phraseMatches(normalizePhrase('silver tiffin'), 'silver tablet'));
+  assert.ok(!phraseMatches(normalizePhrase('silver tiffin'), 'silver muffin'));
+  assert.ok(!phraseMatches(normalizePhrase('green parrot'), 'green pepper'));
+  assert.ok(!phraseMatches(normalizePhrase('jasmine rain'), 'jasmine run'));
+});

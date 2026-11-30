@@ -24,6 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       ? [
           { href: '/admin/catalog', label: 'Global catalog', icon: '📚' },
           { href: '/admin/calls', label: 'Call log', icon: '🧾' },
+          { href: '/admin/phone', label: 'Phone line', icon: '☎️' },
           { href: '/shops', label: 'All shops', icon: '🏪' },
           { href: '/call', label: 'Simulate a call', icon: '📞' },
         ]

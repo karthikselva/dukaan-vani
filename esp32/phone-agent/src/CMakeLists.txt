@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.c" "usb_headset.c" "web.c" "applog.c" "transport_agora.c" "device_api.c" "freertos_shim.c"
+idf_component_register(SRCS "main.c" "usb_headset.c" "web.c" "applog.c" "transport_agora.c" "device_api.c" "freertos_shim.c" "tune.c"
                        INCLUDE_DIRS "." "tusb"
                        PRIV_REQUIRES esp_wifi nvs_flash esp_http_server esp_http_client esp-tls json
                                      driver esp_timer usb agora_iot_sdk esp_psram)

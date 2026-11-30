@@ -30,8 +30,22 @@ export function isStrongEnough(text: string) {
   return normalizePhrase(text).split(' ').filter((w) => w.length >= 2).length >= 2;
 }
 
+/**
+ * Consonant skeleton: drop vowels (and y/h/w after the first letter), collapse doubles.
+ * Phone audio (8 kHz) blurs vowels: "tiffin" is heard as "Tefan", "mango" as "Mangu";
+ * both sides reduce to the same skeleton ("tfn", "mng").
+ */
+function skeleton(w: string) {
+  return (w[0] + w.slice(1).replace(/[aeiouyhw]/g, '')).replace(/(.)\1+/g, '$1');
+}
+
 function close(a: string, b: string) {
   if (a === b) return true;
+  // Sound-alike: same first letter and the same consonants (at least 3), e.g. tiffin ~ tefan.
+  if (a.length >= 4 && b.length >= 4 && a[0] === b[0]) {
+    const sa = skeleton(a);
+    if (sa.length >= 3 && sa === skeleton(b)) return true;
+  }
   if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
   // One substitution, insertion or deletion.
   let i = 0;

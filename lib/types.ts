@@ -129,11 +129,26 @@ export interface CallSession extends Doc {
    * call should end. The browser hangs up once the agent stops speaking.
    */
   hangupAt?: string;
+  /** Phone line: the chip's audio stats for the call and the settings it ran with (lib/device-tune.ts). */
+  audio?: { stats?: import('./device-tune').CallAudioStats; tune?: Record<string, number>; settingsVersion?: number };
   /** Who said it and what, for the call log. */
   hangup?: { by: 'caller' | 'agent'; phrase: string };
   /** Transcript lines already checked for a goodbye and final (all but the newest, which may still grow). */
   transcriptChecked?: number;
   endedAt?: string;
+}
+
+/** Phone-line audio settings (lib/device-tune.ts), one document `_id: 'phone'`. */
+export interface DeviceSettingsDoc extends Doc {
+  /** Bumped on every save; the chip reports the version it runs. */
+  version: number;
+  tune: Record<string, number>;
+  language: string;
+  updatedAt?: string;
+  updatedBy?: 'website' | 'chip';
+  /** Last time the chip synced, and the version it then had. */
+  chipSeenAt?: string;
+  chipVersion?: number;
 }
 
 export type OrderStatus = 'placed' | 'confirmed' | 'fulfilled' | 'cancelled';

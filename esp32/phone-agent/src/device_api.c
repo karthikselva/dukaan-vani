@@ -10,6 +10,8 @@
 #include "esp_http_client.h"
 #include "applog.h"
 #include "env_config.h"
+#include "esp_wifi.h"
+#include "tune.h"
 
 
 #define RESP_MAX 2048
@@ -17,11 +19,12 @@
 typedef struct {
   char *buf;
   int len;
+  int cap;
 } resp_t;
 
 static esp_err_t on_http_event(esp_http_client_event_t *evt) {
   resp_t *r = (resp_t *)evt->user_data;
-  if (evt->event_id == HTTP_EVENT_ON_DATA && r && r->len + evt->data_len < RESP_MAX) {
+  if (evt->event_id == HTTP_EVENT_ON_DATA && r && r->len + evt->data_len < r->cap) {
     memcpy(r->buf + r->len, evt->data, evt->data_len);
     r->len += evt->data_len;
     r->buf[r->len] = 0;
@@ -29,11 +32,11 @@ static esp_err_t on_http_event(esp_http_client_event_t *evt) {
   return ESP_OK;
 }
 
-// POST json body to path; response text lands in resp (NUL-terminated).
-static int post_json(const char *path, const char *body, char *resp) {
+// POST json body to path; response text lands in resp (NUL-terminated). Returns the HTTP status.
+int device_api_post(const char *path, const char *body, char *resp, int cap) {
   char url[160];
   snprintf(url, sizeof url, "%s%s", APP_BASE_URL, path);
-  resp_t r = {.buf = resp, .len = 0};
+  resp_t r = {.buf = resp, .len = 0, .cap = cap};
   resp[0] = 0;
 
   esp_http_client_config_t cfg = {
@@ -71,7 +74,7 @@ static bool copy_str(const cJSON *root, const char *key, char *dst, size_t cap) 
 
 bool device_api_start(device_session_t *out) {
   static char resp[RESP_MAX];
-  int status = post_json("/api/device/start", "{}", resp);
+  int status = device_api_post("/api/device/start", "{}", resp, sizeof resp);
   if (status != 200) {
     applog("start: HTTP %d %s", status, resp);
     return false;
@@ -86,15 +89,28 @@ bool device_api_start(device_session_t *out) {
   if (ok) out->uid = (uint32_t)uid->valuedouble;
   // Older servers send no "transport": they are Agora.
   if (!copy_str(root, "transport", out->transport, sizeof out->transport)) strcpy(out->transport, "agora");
+  // Settings from the website (/admin/phone), unless this chip's page has unsynced edits.
+  tune_apply_server(cJSON_GetObjectItem(root, "tune"), false);
   cJSON_Delete(root);
   if (!ok) applog("start: unexpected response");
   return ok;
 }
 
 void device_api_stop(const char *agent_id) {
-  static char resp[RESP_MAX];
-  char body[96];
-  snprintf(body, sizeof body, "{\"agent_id\":\"%s\"}", agent_id);
-  int status = post_json("/api/device/stop", body, resp);
+  static char resp[256];
+  static char body[1100];
+  // With the call's audio stats and the settings it ran with, for the website's quality table.
+  int n = snprintf(body, sizeof body, "{\"agent_id\":\"%s\"", agent_id);
+  if (g_call_audio.valid) {
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) g_call_audio.rssi = ap.rssi;
+    n += snprintf(body + n, sizeof body - n, ",\"ver\":%lu,\"stats\":", (unsigned long)g_tune.ver);
+    n += call_audio_json(body + n, sizeof body - n);
+    n += snprintf(body + n, sizeof body - n, ",\"tune\":");
+    n += tune_values_json(body + n, sizeof body - n);
+    g_call_audio.valid = false;
+  }
+  snprintf(body + n, sizeof body - n, "}");
+  int status = device_api_post("/api/device/stop", body, resp, sizeof resp);
   applog("stop: HTTP %d", status);
 }
