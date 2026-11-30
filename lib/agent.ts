@@ -1,5 +1,5 @@
 import 'server-only';
-import { Agent, AgoraClient, Area, DeepgramSTT, ExpiresIn, generateConvoAIToken, MiniMaxTTS, OpenAI, OpenAITTS, SarvamSTT, SarvamTTS, type LlmTool } from 'agora-agents';
+import { Agent, AgoraClient, Area, DeepgramSTT, ExpiresIn, generateConvoAIToken, MiniMaxTTS, OpenAI, OpenAITTS, SarvamSTT, SarvamTTS, type LlmTool, type SessionParamsInput } from 'agora-agents';
 import { RtcRole, RtcTokenBuilder } from 'agora-token';
 import { GREETINGS, language, LANGUAGES, type Language, type LanguageOption } from './languages';
 import { GOODBYE_WORD } from './hangup';
@@ -258,13 +258,33 @@ End of day:
 ${hangupRules(lang)}`;
 }
 
+/** The phone-line chip's uid (firmware: device_api.c expects 1000 back from /api/device/start). */
+export const DEVICE_UID = 1000;
+/** One phone call; the token and agent expiry cap billed time even if the chip never calls stop. */
+export const DEVICE_SESSION_MINUTES = 15;
+
+/**
+ * RTC-only token for the chip. The firmware keeps the token in a 512-byte buffer, so it
+ * must be the plain RTC kind (buildTokenWithUid), not buildTokenWithRtm as the browser uses.
+ */
+export function deviceRtcToken(channel: string) {
+  const { appId, appCertificate } = agoraConfig();
+  const expire = Math.floor(Date.now() / 1000) + DEVICE_SESSION_MINUTES * 60;
+  return RtcTokenBuilder.buildTokenWithUid(appId!, appCertificate!, channel, DEVICE_UID, RtcRole.PUBLISHER, expire, expire);
+}
+
 export function rtcToken(channel: string, uid: string) {
   const { appId, appCertificate } = agoraConfig();
   const expire = Math.floor(Date.now() / 1000) + 3600;
   return RtcTokenBuilder.buildTokenWithRtm(appId!, appCertificate!, channel, uid, RtcRole.PUBLISHER, expire, expire);
 }
 
-export async function startAgent(call: CallSession, shop: Shop, userUid: string, base: string) {
+/**
+ * `device`: the caller is the ESP32 phone line (esp32/phone-agent), not a browser.
+ * It plays G.711 µ-law (PCMU) 8 kHz, and phone lines carry echo and noise, so only
+ * 400 ms of speech interrupts the agent (the browser uses 160 ms).
+ */
+export async function startAgent(call: CallSession, shop: Shop, userUid: string, base: string, opts: { device?: boolean } = {}) {
   const client = agoraClient();
   const isCustomer = call.kind === 'customer';
   const lang = language(call.language);
@@ -280,14 +300,18 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
     turnDetection: {
       config: {
         speech_threshold: 0.5,
-        start_of_speech: { mode: 'vad', vad_config: { interrupt_duration_ms: 160, prefix_padding_ms: 300 } },
+        start_of_speech: { mode: 'vad', vad_config: { interrupt_duration_ms: opts.device ? 400 : 160, prefix_padding_ms: 300 } },
         end_of_speech: { mode: 'vad', vad_config: { silence_duration_ms: 700 } },
       },
     },
     // No RTM: nothing in the app reads it (the transcript comes from the REST history), and it
     // was one more connection the agent had to make at start. Matches the Receptionist setup.
     advancedFeatures: { enable_tools: true },
-    parameters: { audio_scenario: 'chorus', enable_error_message: true },
+    // The chip decodes only G.711 µ-law ('G711U' is rejected by Agora); settings from
+    // xiao-ai-phone-agent/server, known to work with the firmware.
+    parameters: (opts.device
+      ? { output_audio_codec: 'PCMU', enable_error_message: true }
+      : { audio_scenario: 'chorus', enable_error_message: true }) as SessionParamsInput,
   })
     .withStt(stt)
     .withLlm(
@@ -308,7 +332,7 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
     agentUid: AGENT_UID,
     remoteUids: [userUid],
     idleTimeout: 30,
-    expiresIn: ExpiresIn.hours(1),
+    expiresIn: opts.device ? ExpiresIn.minutes(DEVICE_SESSION_MINUTES) : ExpiresIn.hours(1),
   });
   return session.start();
 }

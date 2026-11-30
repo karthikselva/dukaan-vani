@@ -30,8 +30,8 @@ export default async function CallDetailPage({ params }: { params: Promise<{ id:
           {call.kind === 'customer' ? 'Customer' : 'Shopkeeper'} call · {shop?.name ?? 'unknown shop'}
         </h1>
         <p className="text-sm text-stone-600">
-          {istTime(call.createdAt)} IST · {call.mode}{call.language ? ` (${call.language})` : ''} · {callStatus(call)} · signed in as {user?.name ?? '—'}
-          {user?.email ? ` (${user.email})` : ''}
+          {istTime(call.createdAt)} IST · {call.source === 'phone' ? 'phone line' : call.mode}{call.language ? ` (${call.language})` : ''} · {callStatus(call)}
+          {call.source === 'phone' ? '' : ` · signed in as ${user?.name ?? '—'}${user?.email ? ` (${user.email})` : ''}`}
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Badge tone={outcome.tone}>{outcome.label}</Badge>
