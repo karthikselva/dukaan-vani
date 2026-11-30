@@ -63,12 +63,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 logout={logoutAction}
               />
             ) : (
-              <div className="ml-auto flex items-center gap-3 text-sm">
-                {db}
-                <Link href="/login" className="text-emerald-700">
-                  Simulate login
-                </Link>
-              </div>
+              <div className="ml-auto flex items-center gap-3 text-sm">{db}</div>
             )}
           </div>
         </header>

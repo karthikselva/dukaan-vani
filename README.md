@@ -15,7 +15,8 @@ pnpm dev            # http://localhost:3000
 MongoDB is required. Set `MONGODB_URI` before starting; any of these work:
 
 - a local `mongod`: `MONGODB_URI=mongodb://localhost:27017`
-- Docker: `docker run -d --name dukaan-mongo -p 27017:27017 mongo:8`, then the same URI
+- Docker: `docker run -d --name dukaan-mongo -p 27017:27017 mongo:7`, then the same URI
+  (not `mongo:8`: it refuses to start on Docker Desktop's current Linux kernel, 6.19–7.0.13)
 - MongoDB Atlas: the `mongodb+srv://…` connection string
 
 If `MONGODB_URI` is missing, or the server can't be reached within 5 s, requests
@@ -33,6 +34,30 @@ Copy `env.example` to `.env.local` and fill it in.
 | `NEXT_SARVAM_API_KEY` | Voice calls in Kannada, Tamil, Telugu, Marathi, Bengali |
 
 Reset local data: drop the database, e.g. `mongosh dukaanvani --eval 'db.dropDatabase()'`.
+
+## Run with Docker
+
+`docker-compose.yml` runs the whole stack: the app (production build, port 3000),
+MongoDB (`mongo:7`, data in the `mongo-data` volume) and an ngrok tunnel so
+Agora's cloud can reach `/api/tools/*`.
+
+1. Get an ngrok authtoken and claim your free static domain at
+   [dashboard.ngrok.com](https://dashboard.ngrok.com) (Domains).
+2. In `.env` (see `env.example`), besides the Agora/Sarvam keys, set
+   `SESSION_SECRET`, `NGROK_AUTHTOKEN` and `NGROK_DOMAIN` (e.g. `something.ngrok-free.app`).
+   Compose sets `MONGODB_URI` to its own Mongo and `PUBLIC_BASE_URL` to
+   `https://$NGROK_DOMAIN`, overriding any values in `.env`.
+3. Run:
+
+```bash
+docker compose up --build
+```
+
+The app is at http://localhost:3000 and at `https://$NGROK_DOMAIN`; the ngrok
+inspector is at http://localhost:4040. Simulated login stays on
+(`ALLOW_SIMULATED_LOGIN=true`; set it to `false` in `.env` to turn it off).
+`NEXT_PUBLIC_AGORA_APP_ID` is baked in at build time, so rebuild after changing it.
+Reset data: `docker compose down -v`.
 
 ## Personas (simulated login)
 

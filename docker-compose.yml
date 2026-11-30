@@ -1,0 +1,57 @@
+# Dukaan Vani: app + MongoDB 7 + ngrok tunnel.
+#   docker compose up --build
+# Reads secrets from .env (gitignored). Besides the app's usual keys it needs:
+#   SESSION_SECRET   any long random string
+#   NGROK_AUTHTOKEN  from https://dashboard.ngrok.com/get-started/your-authtoken
+#   NGROK_DOMAIN     your free static domain, e.g. something.ngrok-free.app
+# Agora's cloud calls https://$NGROK_DOMAIN/api/tools/*, so PUBLIC_BASE_URL is set from it.
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_AGORA_APP_ID: ${NEXT_PUBLIC_AGORA_APP_ID:-}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_DB: ${MONGODB_DB:-dukaanvani}
+      PUBLIC_BASE_URL: https://${NGROK_DOMAIN:?Set NGROK_DOMAIN in .env (your ngrok static domain)}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env (any long random string)}
+      # Production build: keep the "Simulate login as" personas on for the demo.
+      ALLOW_SIMULATED_LOGIN: ${ALLOW_SIMULATED_LOGIN:-true}
+    ports:
+      - "3000:3000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mongo:
+    # mongo:7, not 8: MongoDB 8.x refuses to start on Linux kernels 6.19-7.0.13
+    # (Docker Desktop's VM runs 7.0.12). See jira.mongodb.org/browse/SERVER-125742.
+    image: mongo:7
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  ngrok:
+    image: ngrok/ngrok:3
+    command: ["http", "app:3000", "--url", "https://${NGROK_DOMAIN:?Set NGROK_DOMAIN in .env}", "--log", "stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Set NGROK_AUTHTOKEN in .env}
+    ports:
+      - "4040:4040" # ngrok inspector: http://localhost:4040
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

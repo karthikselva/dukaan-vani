@@ -10,7 +10,9 @@ import { cols, isId } from '@/lib/db';
 export async function GET(req: NextRequest) {
   if (!simulatedLoginAllowed()) return NextResponse.json({ error: 'Simulated login is disabled' }, { status: 403 });
   const q = req.nextUrl.searchParams;
-  const next = q.get('next')?.startsWith('/') && !q.get('next')!.startsWith('//') ? q.get('next')! : '/';
+  const want = q.get('next') ?? '';
+  // Same-site paths only ("//x" and "/\x" would leave the site).
+  const next = want.startsWith('/') && !want.startsWith('//') && !want.startsWith('/\\') ? want : '/';
   const { users, members } = await cols();
 
   let userId: string | null = null;
@@ -19,7 +21,17 @@ export async function GET(req: NextRequest) {
   if (isId(id)) userId = (await users.findOne({ _id: id }))?._id ?? null;
   else if (email && (await members.findOne({ email: email.toLowerCase() }))) userId = (await ensureUser(email, ''))._id;
 
-  if (!userId) return NextResponse.redirect(new URL('/login?error=Unknown+user', req.url));
+  if (!userId) return redirectTo('/login?error=Unknown+user');
   await loginAs(userId);
-  return NextResponse.redirect(new URL(next, req.url));
+  return redirectTo(next);
+}
+
+/**
+ * Relative Location, so the browser stays on the host it came from. An absolute
+ * URL built from req.url used the server's bind address: in Docker that is
+ * http://0.0.0.0:3000, where the session cookie (set for localhost or the
+ * tunnel domain) isn't sent, so login looped back to /login.
+ */
+function redirectTo(path: string) {
+  return new NextResponse(null, { status: 307, headers: { Location: path } });
 }
