@@ -4,6 +4,9 @@ Running log of changes on top of `main` (after the declutter redesign merge).
 
 ## Bug fixes
 
+- 🚧 **Phone line: silence, robotic voice and echo on live calls (2026-11-30). Investigated, not fixed yet.** Notes in `PHONE-TUNING.md`: the "silence after the secret phrase" call got only ~30% of the agent's audio at the chip (agent replied in the transcript); the phone picks 48 kHz USB audio, and the chip's ×6 resampling likely causes the robotic sound and hurts speech-to-text; what each `/admin/phone` setting controls and where the delay comes from; a one-change-per-call plan. Decision: phrase matching stays as strict as it is. No settings changed.
+  Files: `PHONE-TUNING.md`.
+
 - ✅ **Secret phrase not recognised on the phone line.** First real call through the ESP32: the caller said "silver tiffin", Deepgram heard "Silver Tefan." over the 8 kHz line, three letters off, and the one-letter tolerance rejected it. Words now also match when they sound alike: same first letter and the same consonant skeleton (vowels dropped, doubles collapsed, at least 3 consonants: tiffin/tefan → `tfn`). Every word of the phrase must still match in order. Tests added from the real call line; 30/30 pass. Live: next call's "Silver Tiffen" verified the caller (Arjun).
   Files: `lib/phrase.ts`, `lib/phrase.test.ts`.
 - 🚧 **First phone call (live, 2026-11-30): the whole path worked:** chip → `/api/device/start` → agent greeting → speech-to-text → gpt-4o-mini → `verify_customer` on Vercel → MongoDB, with the transcript saved during the call by the watcher. Follow-up call (chip stats): Wi-Fi −53 dBm, agent audio ~8000/s, 1 gap in 3 min, so the link is fine. Caller peaks hit 32000 (clipping) and the agent's replies were cut off mid-sentence: echo/loud caller audio interrupting it. Tunable now on /admin/phone (caller volume ~50 %, mute gate ~1500, interrupt ~700 ms).
