@@ -1,7 +1,43 @@
 @import "tailwindcss";
 
+/* India flag theme, matching the pitch deck and the logo:
+   saffron #FF9933, white, India green #138808, Ashoka chakra navy #0A1170.
+   The app's existing colour classes are remapped here, so `emerald-*` is
+   India green, `amber-*` is saffron and `stone-900` (main text) is navy. */
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-saffron: #FF9933;
+  --color-india-green: #138808;
+  --color-navy: #0A1170;
+
+  --color-emerald-50: #EEF9EC;
+  --color-emerald-100: #D6F1D2;
+  --color-emerald-200: #ADE2A6;
+  --color-emerald-300: #7ACD70;
+  --color-emerald-400: #46B23A;
+  --color-emerald-500: #26A61B;
+  --color-emerald-600: #1A9410;
+  --color-emerald-700: #138808;
+  --color-emerald-800: #0E6A06;
+  --color-emerald-900: #0B5205;
+  --color-emerald-950: #052D02;
+
+  --color-amber-50: #FFF5EA;
+  --color-amber-100: #FFE6CC;
+  --color-amber-200: #FFCC99;
+  --color-amber-300: #FFB366;
+  --color-amber-400: #FF9933;
+  --color-amber-500: #F28418;
+  --color-amber-600: #D96C0A;
+  --color-amber-700: #B35608;
+  --color-amber-800: #8C430A;
+  --color-amber-900: #6E370C;
+  --color-amber-950: #3D1C04;
+
+  --color-stone-800: #1C2A9C;
+  --color-stone-900: #0A1170;
+  --color-stone-950: #060B4A;
 }
 
 body { @apply bg-stone-50 text-stone-900 antialiased; }

@@ -45,9 +45,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body className="min-h-screen">
+        <div className="flex h-1.5" aria-hidden="true">
+          <div className="flex-1 bg-saffron" />
+          <div className="flex-1 bg-white" />
+          <div className="flex-1 bg-india-green" />
+        </div>
         <header className="border-b border-stone-200 bg-white">
           <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
-            <Link href="/" className="text-lg font-bold text-emerald-800">
+            <Link href="/" className="flex shrink-0 items-center gap-2 text-lg font-bold text-navy">
+              {/* eslint-disable-next-line @next/next/no-img-element -- static SVG logo */}
+              <img src="/logo.svg" alt="" width={50} height={28} />
               Dukaan Vani
             </Link>
             {myShops.length > 0 && <ShopSwitcher shops={myShops.map((x) => ({ _id: x._id, name: x.name }))} />}
