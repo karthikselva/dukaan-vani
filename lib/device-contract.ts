@@ -14,6 +14,8 @@ export interface DeviceStartBody {
   channel: string;
   token: string;
   uid: number;
+  /** Phone-line settings (lib/device-tune.ts); firmware before the tuning feature ignores it. */
+  tune?: Record<string, number | string>;
 }
 
 /** Build the /start reply, or throw if a field would overflow the firmware's buffers. */

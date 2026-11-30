@@ -19,7 +19,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "mdns.h"
+#include "tune.h"
 #include "usb_headset.h"
+#include "web_tune_js.h"
 
 #define AP_SSID "xiao-phone-test"
 #define AP_PASS "agora1234"
@@ -48,7 +50,7 @@ static const char PAGE[] =
     "<button onclick=\"cmd('press?key=play')\">Press headset button (answer / hang up)</button>"
     "<button onclick=\"cmd('press?key=up')\">Vol +</button><button onclick=\"cmd('press?key=down')\">Vol -</button>"
     "<label><input type=checkbox id=aa onchange=\"cmd('set?auto_answer='+(this.checked?1:0))\"> auto-answer</label>"
-    "<pre id=log></pre></div>"
+    "<div id=tn></div><pre id=log></pre></div>"
     "<table id=ref><tr><th>RSSI</th><th>Signal</th><th>Voice call</th></tr>"
     "<tr id=r0 style='color:#6f6'><td>-30 to -55</td><td>Excellent</td><td>Clean audio</td></tr>"
     "<tr id=r1 style='color:#9e6'><td>-55 to -65</td><td>Good</td><td>Fine</td></tr>"
@@ -71,7 +73,7 @@ static const char PAGE[] =
     "<b>Caller level</b><span>${j.phone}</span><b>Agent level</b><span>${j.agentlvl}</span>`;"
     "if(first){aa.checked=j.auto_answer;first=false}"
     "if(j.log){for(const l of j.log.split('\\n')){if(!l)continue;let i=l.indexOf('|');seq=+l.slice(0,i);log.textContent+=l.slice(i+1)+'\\n'}"
-    "log.scrollTop=1e9}}catch(e){}setTimeout(poll,700)}poll()</script></body></html>";
+    "log.scrollTop=1e9}}catch(e){}setTimeout(poll,700)}poll()</script><script src=/tune.js></script></body></html>";
 
 bool web_wifi_up(void) { return s_wifi && (xEventGroupGetBits(s_wifi) & WIFI_UP); }
 
@@ -209,6 +211,45 @@ static esp_err_t set_get(httpd_req_t *req) {
   return httpd_resp_send(req, "ok", 2);
 }
 
+// ---- audio settings (tune.h): panel script, values, set, reset, restart ----
+
+static esp_err_t tune_js_get(httpd_req_t *req) {
+  httpd_resp_set_type(req, "application/javascript");
+  return httpd_resp_send(req, TUNE_JS, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t tune_get(httpd_req_t *req) {
+  static char vals[600], json[800];
+  tune_values_json(vals, sizeof vals);
+  snprintf(json, sizeof json, "{\"ver\":%lu,\"dirty\":%s,\"sync\":\"%s\",\"v\":%s}", (unsigned long)g_tune.ver,
+           tune_dirty() ? "true" : "false", tune_sync_status(), vals);
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t tune_set_get(httpd_req_t *req) {
+  char q[96], k[24], v[16];
+  if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK || httpd_query_key_value(q, "k", k, sizeof k) != ESP_OK ||
+      httpd_query_key_value(q, "v", v, sizeof v) != ESP_OK || !tune_set(k, v)) {
+    httpd_resp_set_status(req, "400 Bad Request");
+    return httpd_resp_send(req, "bad setting", HTTPD_RESP_USE_STRLEN);
+  }
+  return httpd_resp_send(req, "ok", 2);
+}
+
+static esp_err_t tune_reset_get(httpd_req_t *req) {
+  tune_reset();
+  return httpd_resp_send(req, "ok", 2);
+}
+
+static esp_err_t restart_get(httpd_req_t *req) {
+  applog("web: restarting");
+  httpd_resp_send(req, "restarting", HTTPD_RESP_USE_STRLEN);
+  vTaskDelay(pdMS_TO_TICKS(300));
+  esp_restart();
+  return ESP_OK;
+}
+
 // Restart into the ROM serial bootloader so the laptop can flash it over USB
 // without holding B. Plug the XIAO into the laptop first.
 static esp_err_t flashmode_get(httpd_req_t *req) {
@@ -258,6 +299,7 @@ void web_start(void) {
 
   httpd_config_t hc = HTTPD_DEFAULT_CONFIG();
   hc.stack_size = 8192;
+  hc.max_uri_handlers = 16;
   httpd_handle_t srv;
   ESP_ERROR_CHECK(httpd_start(&srv, &hc));
   httpd_uri_t routes[] = {
@@ -266,6 +308,11 @@ void web_start(void) {
       {.uri = "/press", .method = HTTP_GET, .handler = press_get},
       {.uri = "/set", .method = HTTP_GET, .handler = set_get},
       {.uri = "/flashmode", .method = HTTP_GET, .handler = flashmode_get},
+      {.uri = "/tune.js", .method = HTTP_GET, .handler = tune_js_get},
+      {.uri = "/tune", .method = HTTP_GET, .handler = tune_get},
+      {.uri = "/tune_set", .method = HTTP_GET, .handler = tune_set_get},
+      {.uri = "/tune_reset", .method = HTTP_GET, .handler = tune_reset_get},
+      {.uri = "/restart", .method = HTTP_GET, .handler = restart_get},
   };
   for (size_t i = 0; i < sizeof routes / sizeof routes[0]; i++) httpd_register_uri_handler(srv, &routes[i]);
   applog("fallback Wi-Fi '%s' at http://192.168.4.1; joining '%s'...", AP_SSID, WIFI_SSID);

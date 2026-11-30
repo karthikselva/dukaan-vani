@@ -2,7 +2,7 @@ import 'server-only';
 import { randomBytes } from 'crypto';
 import { openMongo } from './store/mongo';
 import { DuplicateKeyError, type Store } from './store/store';
-import type { CallSession, Customer, DemandMiss, Doc, Listing, Order, Product, Shop, ShopMember, User } from './types';
+import type { CallSession, Customer, DemandMiss, DeviceSettingsDoc, Doc, Listing, Order, Product, Shop, ShopMember, User } from './types';
 import products from '@/seed/products.json';
 import shops from '@/seed/shops.json';
 import members from '@/seed/shop_members.json';
@@ -129,6 +129,7 @@ export async function cols() {
     orders: s.coll<Order>('orders'),
     misses: s.coll<DemandMiss>('demand_misses'),
     customers: s.coll<Customer>('customers'),
+    deviceSettings: s.coll<DeviceSettingsDoc>('device_settings'),
   };
 }
 

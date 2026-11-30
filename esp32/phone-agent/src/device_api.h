@@ -14,5 +14,8 @@ typedef struct {
 // POST {APP_BASE_URL}/api/device/start. Fills `out`. Returns true on success.
 bool device_api_start(device_session_t *out);
 
-// POST {APP_BASE_URL}/api/device/stop for the given agent. Best effort.
+// POST {APP_BASE_URL}/api/device/stop for the given agent, with the call's audio stats. Best effort.
 void device_api_stop(const char *agent_id);
+
+// POST a JSON body to {APP_BASE_URL}<path> with the device secret. Returns the HTTP status (-1 on error).
+int device_api_post(const char *path, const char *body, char *resp, int cap);

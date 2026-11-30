@@ -284,7 +284,13 @@ export function rtcToken(channel: string, uid: string) {
  * It plays G.711 µ-law (PCMU) 8 kHz, and phone lines carry echo and noise, so only
  * 400 ms of speech interrupts the agent (the browser uses 160 ms).
  */
-export async function startAgent(call: CallSession, shop: Shop, userUid: string, base: string, opts: { device?: boolean } = {}) {
+export async function startAgent(
+  call: CallSession,
+  shop: Shop,
+  userUid: string,
+  base: string,
+  opts: { device?: boolean; interruptMs?: number; silenceMs?: number; speechThreshold?: number } = {},
+) {
   const client = agoraClient();
   const isCustomer = call.kind === 'customer';
   const lang = language(call.language);
@@ -299,9 +305,9 @@ export async function startAgent(call: CallSession, shop: Shop, userUid: string,
     maxHistory: 50,
     turnDetection: {
       config: {
-        speech_threshold: 0.5,
-        start_of_speech: { mode: 'vad', vad_config: { interrupt_duration_ms: opts.device ? 400 : 160, prefix_padding_ms: 300 } },
-        end_of_speech: { mode: 'vad', vad_config: { silence_duration_ms: 700 } },
+        speech_threshold: opts.speechThreshold ?? 0.5,
+        start_of_speech: { mode: 'vad', vad_config: { interrupt_duration_ms: opts.interruptMs ?? (opts.device ? 400 : 160), prefix_padding_ms: 300 } },
+        end_of_speech: { mode: 'vad', vad_config: { silence_duration_ms: opts.silenceMs ?? 700 } },
       },
     },
     // No RTM: nothing in the app reads it (the transcript comes from the REST history), and it

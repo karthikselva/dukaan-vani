@@ -17,6 +17,7 @@
 #include "freertos/event_groups.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "tune.h"
 #include "usb_headset.h"
 
 #define AGENT_UID 123456  // AGENT_UID in server/src/providers/agora.ts
@@ -135,7 +136,7 @@ static void do_start(void) {
   if (agora_rtc_create_connection(&s_conn) < 0) goto fail_stop;
   rtc_channel_options_t o = {0};
   o.auto_subscribe_audio = true;
-  o.enable_audio_jitter_buffer = true;
+  o.enable_audio_jitter_buffer = g_tune.sdk_jitter != 0;  // setting (tune.h)
   o.audio_codec_opt.audio_codec_type = AUDIO_CODEC_TYPE_G711U;
   o.audio_codec_opt.pcm_sample_rate = AGENT_RATE;
   o.audio_codec_opt.pcm_channel_num = 1;

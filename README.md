@@ -187,6 +187,31 @@ Build tips: later builds are incremental (seconds). Excluding `~/.platformio` an
 folder from Windows Defender real-time scanning speeds up the first build a lot. Windows
 Smart App Control can block the compiler.
 
+### Tuning audio without rebuilding
+
+Audio settings live on the chip (flash) and on the server, and stay in sync:
+
+- **Website:** Admin → **Phone line** (`/admin/phone`): every setting with help text, the call
+  language, and a table of recent phone calls with their audio quality (Wi-Fi signal, gaps,
+  buffer, peaks) and the settings each call used.
+- **Chip page** (`http://xiao-phone.local`): the same settings panel. Changes apply at once,
+  even mid-call; they sync to the website after the call.
+
+| Setting | Default | Applies | Try when |
+| --- | --- | --- | --- |
+| Buffer before playing / steady buffer | 240 / 200 ms | live | choppy or robotic agent voice: raise |
+| Speed up speech above / drop backlog above | 400 / 1500 ms | live | long delays before the agent speaks |
+| Trim delay from silences | on | live | |
+| Agent volume | 100 % | live | static/distortion on loud words: lower |
+| Caller volume | 100 % | live | agent misses words: raise |
+| Mute caller while agent talks | 0 (off) | live | agent hears its own echo / cuts itself off: try 1500 |
+| Rates offered to the phone | 8/16/32/48 kHz | after restart | try 16 kHz only |
+| Agora jitter buffer | on | next call | |
+| Speech needed to interrupt / pause that ends turn / voice threshold | 400 ms / 700 ms / 0.5 | next call | noisy line: raise |
+
+Website changes reach the chip within ~20 s while it is idle, or at the start of the next call.
+The chip pushes its own changes after the call. Last write wins.
+
 ### On the phone
 
 - iPhone (USB-C): Settings → Accessibility → Touch → Call Audio Routing → **Auto-Answer Calls**.

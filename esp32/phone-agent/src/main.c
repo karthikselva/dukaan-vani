@@ -10,6 +10,7 @@
 // Status page: http://xiao-phone.local (home Wi-Fi) or join "xiao-phone-test"
 // (password agora1234) and open http://192.168.4.1.
 #include <stdbool.h>
+#include <string.h>
 
 #include "agent.h"
 #include "applog.h"
@@ -21,6 +22,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "tune.h"
 #include "usb_headset.h"
 #include "web.h"
 
@@ -55,6 +57,26 @@ const char *call_state_name(call_state_t s) {
 }
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+
+// Per-call audio totals (tune.h), sent to the server with /api/device/stop.
+static void add_call_audio(const headset_stats_t *st) {
+  call_audio_t *a = &g_call_audio;
+  a->rate = st->rate;
+  a->agent_in += st->agent_in;
+  a->dry += st->underruns;
+  a->cut += st->backlog_drops;
+  a->trimmed += st->trimmed;
+  a->full += st->agent_drop_full;
+  if (st->buf_max && st->buf_min < a->buf_min) a->buf_min = st->buf_min;
+  if (st->buf_max > a->buf_max) a->buf_max = st->buf_max;
+  if (st->agent_peak > a->agent_peak) a->agent_peak = st->agent_peak;
+  if (st->phone_peak > a->caller_peak) a->caller_peak = st->phone_peak;
+}
+
+static void finish_call_audio(int64_t ms) {
+  g_call_audio.secs = (uint32_t)(ms / 1000);
+  g_call_audio.valid = g_call_audio.secs > 0;
+}
 
 static void set_state(call_state_t s) {
   if (g_state == s) return;
@@ -91,9 +113,11 @@ void app_main(void) {
   esp_reset_reason_t rr = esp_reset_reason();
   applog("XIAO phone agent starting; PSRAM %u KB; last reset: %s", (unsigned)(esp_psram_get_size() / 1024),
          (unsigned)rr < sizeof reasons / sizeof reasons[0] ? reasons[rr] : "?");
+  tune_init();  // runtime audio settings (flash), before the USB headset reads them
   usb_headset_start(agent_send_caller);
   web_start();  // Wi-Fi (home + fallback access point) and status page
   agent_init();
+  tune_sync_start();  // keep settings in step with the website while idle
   xTaskCreate(led_task, "led", 2048, NULL, 1, NULL);
 
   int64_t ring_since = 0, answer_at = 0, call_start = 0, last_voice = 0, mic_since = 0, quiet_until = 0, last_stats = 0, mic_lost = 0;
@@ -168,6 +192,7 @@ void app_main(void) {
           if (t - mic_lost < grace) break;  // iPhone re-routes audio right after answering
           mic_lost = 0;
           applog("caller hung up after %lld s", (t - call_start) / 1000);
+          finish_call_audio(t - call_start);
           agent_stop();
           ring_since = 0;
           quiet_until = t + COOLDOWN_MS;
@@ -184,6 +209,7 @@ void app_main(void) {
           usb_headset_stats(&st);
           float secs = (t - last_stats) / 1000.0f;
           last_stats = t;
+          add_call_audio(&st);
           // buf in ms (8 samples = 1 ms); agent/caller peak 0 = silent.
           applog("stats %luHz: agent %d/s buf %lu-%lums full %lu | phone %d/s dry %lu trim %lums cut %lu | "
                  "caller %d/s | peak agent %lu caller %lu",
@@ -210,6 +236,7 @@ void app_main(void) {
       case CALL_HANGING_UP:
         if (!hs.mic_open) {
           applog("call ended after %lld s", (t - call_start) / 1000);
+          finish_call_audio(t - call_start);
           agent_stop();
           ring_since = 0;
           quiet_until = t + COOLDOWN_MS;
@@ -232,6 +259,8 @@ void app_main(void) {
     call_start = last_voice = last_stats = t;
     mic_lost = 0;
     { headset_stats_t junk; usb_headset_stats(&junk); }
+    memset(&g_call_audio, 0, sizeof g_call_audio);
+    g_call_audio.buf_min = UINT32_MAX;
     hangup_pressed = false;
     set_state(CALL_ACTIVE);
     agent_start();

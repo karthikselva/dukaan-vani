@@ -12,14 +12,18 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "tune.h"
 #include "tusb.h"
 #include "usb_descriptors.h"
 
 // Offered rates are all whole multiples of the agent's 8 kHz, so resampling
 // stays trivial. Phones differ in what their call path wants: many voice
-// paths prefer 16 kHz, media prefers 48 kHz. The phone picks one.
+// paths prefer 16 kHz, media prefers 48 kHz. The phone picks one of the rates
+// the "usb_rates" setting offers (read once at boot: the phone only asks at plug-in).
 static const uint32_t sample_rates[] = {8000, 16000, 32000, 48000};
 #define N_SAMPLE_RATES TU_ARRAY_SIZE(sample_rates)
+static uint32_t s_offered[N_SAMPLE_RATES];
+static uint8_t s_n_offered;
 #define USB_RATE_MAX 48000
 // Jitter buffer. Agora delivers the agent's audio in bursts (calls showed the
 // queue swinging 0..240 ms every couple of seconds), so a burst is NOT extra
@@ -27,14 +31,22 @@ static const uint32_t sample_rates[] = {8000, 16000, 32000, 48000};
 // (what we did before) threw away the cushion right before each gap, which ran
 // the buffer dry: dropped words and gaps. Now only the LOWEST level over a
 // whole window counts as extra delay, and it is trimmed from silence.
-#define JITTER_START (AGENT_RATE / 1000 * 240)   // queued before playing, and refill level after running dry
-#define JITTER_TARGET (AGENT_RATE / 1000 * 200)  // lowest level we want to keep over a window
-#define JITTER_WINDOW (AGENT_RATE * 2)           // 2 s of played agent audio per measurement
-#define JITTER_FORCE (AGENT_RATE / 1000 * 400)   // extra delay this big: also trim 1 in 32 samples of speech
-#define JITTER_MAX (AGENT_RATE / 1000 * 1500)    // emergency only: drop the backlog past 1.5 s
+// Buffer sizes are runtime settings (tune.h, ms -> 8 kHz samples): defaults 240 / 200 / 400 / 1500 ms.
+#define MS(x) ((uint32_t)(x) * (AGENT_RATE / 1000))
+#define JITTER_START MS(g_tune.jitter_start_ms)    // queued before playing, and refill level after running dry
+#define JITTER_TARGET MS(g_tune.jitter_target_ms)  // lowest level we want to keep over a window
+#define JITTER_WINDOW (AGENT_RATE * 2)             // 2 s of played agent audio per measurement
+#define JITTER_FORCE MS(g_tune.jitter_force_ms)    // extra delay this big: also trim 1 in 32 samples of speech
+#define JITTER_MAX MS(g_tune.jitter_max_ms)        // emergency only: drop the backlog past this
 #define QUIET_LEVEL 400                          // agent samples below this are silence
 #define QUIET_HOLD (AGENT_RATE / 1000 * 30)      // ... once 30 ms have passed since the last loud one
 #define MIC_FIFO_MS 20                           // keep at most 20 ms queued in TinyUSB
+#define GATE_HOLD (AGENT_RATE / 1000 * 250)      // duplex gate: keep the caller muted 250 ms after loud agent audio
+
+static inline int16_t gain(int32_t v, int32_t pct) {
+  v = v * pct / 100;
+  return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
 static volatile uint32_t s_rate = 48000;
 
 static volatile bool s_spk_open, s_mic_open;
@@ -64,13 +76,15 @@ static bool clock_get(uint8_t rhport, audio_control_request_t const *req) {
       return tud_audio_buffer_and_schedule_control_xfer(rhport, (tusb_control_request_t const *)req, &cur, sizeof cur);
     }
     if (req->bRequest == AUDIO_CS_REQ_RANGE) {
-      audio_control_range_4_n_t(N_SAMPLE_RATES) range = {.wNumSubRanges = tu_htole16(N_SAMPLE_RATES)};
-      for (uint8_t i = 0; i < N_SAMPLE_RATES; i++) {
-        range.subrange[i].bMin = (int32_t)sample_rates[i];
-        range.subrange[i].bMax = (int32_t)sample_rates[i];
+      audio_control_range_4_n_t(N_SAMPLE_RATES) range = {.wNumSubRanges = tu_htole16(s_n_offered)};
+      for (uint8_t i = 0; i < s_n_offered; i++) {
+        range.subrange[i].bMin = (int32_t)s_offered[i];
+        range.subrange[i].bMax = (int32_t)s_offered[i];
         range.subrange[i].bRes = 0;
       }
-      return tud_audio_buffer_and_schedule_control_xfer(rhport, (tusb_control_request_t const *)req, &range, sizeof range);
+      // Only the offered sub-ranges: 2 bytes count + 12 bytes each.
+      return tud_audio_buffer_and_schedule_control_xfer(rhport, (tusb_control_request_t const *)req, &range,
+                                                        2 + 12 * s_n_offered);
     }
   } else if (req->bControlSelector == AUDIO_CS_CTRL_CLK_VALID && req->bRequest == AUDIO_CS_REQ_CUR) {
     audio_control_cur_1_t valid = {.bCur = 1};
@@ -114,8 +128,8 @@ bool tud_audio_set_req_entity_cb(uint8_t rhport, tusb_control_request_t const *p
   if (req->bEntityID == UAC2_ENTITY_CLOCK && req->bControlSelector == AUDIO_CS_CTRL_SAM_FREQ) {
     if (req->wLength != sizeof(audio_control_cur_4_t)) return false;
     uint32_t r = (uint32_t)((audio_control_cur_4_t const *)buf)->bCur;
-    for (uint8_t i = 0; i < N_SAMPLE_RATES; i++) {
-      if (sample_rates[i] == r) {
+    for (uint8_t i = 0; i < s_n_offered; i++) {
+      if (s_offered[i] == r) {
         s_rate = r;
         applog("phone chose %lu Hz", (unsigned long)r);
         return true;
@@ -220,6 +234,7 @@ static void audio_task(void *arg) {
   int excess = 0;                 // extra delay (samples) still to trim
   int quiet_n = 0;                // agent samples since the last loud one
   int force_n = 0;
+  int gate_n = 0;                 // duplex gate: agent samples left to keep the caller muted
 
   for (;;) {
     vTaskDelay(1);
@@ -235,7 +250,8 @@ static void audio_task(void *arg) {
       if ((uint32_t)a > st_phone_peak) st_phone_peak = a;
       acc += m;
       if (++acc_n >= ratio) {
-        caller[caller_n++] = (int16_t)(acc / ratio);
+        // Muted while the agent is loud (duplex gate), so the agent never hears its own echo.
+        caller[caller_n++] = gate_n > 0 ? 0 : gain(acc / ratio, g_tune.caller_gain_pct);
         acc = 0;
         acc_n = 0;
         if (caller_n == AGENT_FRAME) {
@@ -277,7 +293,7 @@ static void audio_task(void *arg) {
           if (in_i >= in_n) {
             in_n = in_i = 0;
             size_t avail = xStreamBufferBytesAvailable(s_agent) / sizeof(int16_t);
-            if (avail > JITTER_MAX) {  // fell far behind: drop the backlog
+            if (avail > JITTER_MAX && JITTER_MAX > JITTER_START) {  // fell far behind: drop the backlog
               int16_t junk[64];
               for (size_t drop = avail - JITTER_START; drop;) {
                 size_t d = drop > 64 ? 64 : drop;
@@ -312,7 +328,7 @@ static void audio_task(void *arg) {
             // Trim it from silence (the agent streams silence between
             // phrases): play silence at double speed, which nobody hears.
             // Only a large excess also trims speech, 1 sample in 32 (~3%).
-            if (excess > 0 && in_i + 1 < in_n) {
+            if (excess > 0 && g_tune.trim && in_i + 1 < in_n) {
               bool trim = quiet_n >= QUIET_HOLD && (++force_n & 1);
               if (!trim && excess > JITTER_FORCE && ++force_n % 32 == 0) trim = true;
               if (trim) {
@@ -322,8 +338,10 @@ static void audio_task(void *arg) {
               }
             }
           }
-          cur = in_i < in_n ? in[in_i++] : 0;
+          cur = in_i < in_n ? gain(in[in_i++], g_tune.agent_gain_pct) : 0;
           int a = cur < 0 ? -cur : cur;
+          if (g_tune.duplex_gate > 0 && a >= g_tune.duplex_gate) gate_n = GATE_HOLD;
+          else if (gate_n > 0) gate_n--;
           if (a > agent_peak) agent_peak = a;
           if ((uint32_t)a > st_agent_peak) st_agent_peak = a;
           quiet_n = a >= QUIET_LEVEL ? 0 : quiet_n + 1;
@@ -351,6 +369,12 @@ static void usb_task(void *arg) {
 
 void usb_headset_start(caller_frame_cb_t on_caller) {
   s_on_caller = on_caller;
+  // Rates offered to the phone, from the settings (at least one; highest is the default).
+  for (uint8_t i = 0; i < N_SAMPLE_RATES; i++)
+    if (g_tune.usb_rates & (1 << i)) s_offered[s_n_offered++] = sample_rates[i];
+  if (!s_n_offered) s_offered[s_n_offered++] = 48000;
+  s_rate = s_offered[s_n_offered - 1];
+  applog("USB audio: offering %u rate(s), up to %lu Hz", s_n_offered, (unsigned long)s_rate);
   s_agent = xStreamBufferCreate(AGENT_RATE * 2 * 2, 2);  // 2 s of agent audio
   usb_phy_config_t phy = {
       .controller = USB_PHY_CTRL_OTG,
