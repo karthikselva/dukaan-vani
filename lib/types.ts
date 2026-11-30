@@ -110,6 +110,8 @@ export interface CallSession extends Doc {
   customerId?: string;
   verifyAttempts?: number;
   mode: 'voice' | 'text';
+  /** 'phone': a real call through the ESP32 phone line (/api/device/start); absent: browser simulation. */
+  source?: 'phone';
   /** Call language code (lib/languages.ts); voice only. */
   language?: string;
   userId: string;
@@ -154,7 +156,7 @@ export interface Order extends Doc {
   /** null when any line has no price. */
   total: number | null;
   status: OrderStatus;
-  source: 'simulated_call' | 'seed';
+  source: 'simulated_call' | 'phone_call' | 'seed';
   callId?: string;
   createdAt: string;
   confirmedAt?: string;

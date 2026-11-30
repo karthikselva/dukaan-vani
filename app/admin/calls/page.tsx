@@ -97,9 +97,9 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
                     <td>{shopName.get(c.shopId) ?? '—'}</td>
                     <td className="whitespace-nowrap">
                       <Badge tone={c.kind === 'customer' ? 'blue' : 'stone'}>{c.kind}</Badge>{' '}
-                      <span className="text-stone-500">{c.mode}{c.language ? ` · ${c.language}` : ''}</span>
+                      <span className="text-stone-500">{c.source === 'phone' ? 'phone' : c.mode}{c.language ? ` · ${c.language}` : ''}</span>
                     </td>
-                    <td className="text-stone-600">{userName.get(c.userId) ?? '—'}</td>
+                    <td className="text-stone-600">{c.source === 'phone' ? 'Phone line' : userName.get(c.userId) ?? '—'}</td>
                     <td>{c.customerId ? customerName.get(c.customerId) ?? 'verified' : c.kind === 'customer' ? <span className="text-stone-400">unverified</span> : '—'}</td>
                     <td className="text-stone-600">{c.events?.length ?? 0}</td>
                     <td>

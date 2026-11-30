@@ -390,7 +390,7 @@ async function placeOrder(call: CallSession, args: Args) {
     lines: call.cart,
     total,
     status: 'placed',
-    source: 'simulated_call',
+    source: call.source === 'phone' ? 'phone_call' : 'simulated_call',
     callId: call._id,
     createdAt: now(),
   };

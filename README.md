@@ -141,9 +141,11 @@ A Seeed XIAO ESP32-S3 plugged into the shop phone's USB-C port acts as a USB hea
 bridges real phone calls to the same Agora agent and tools. Firmware: `esp32/phone-agent`
 (ESP-IDF via PlatformIO). Details and limits: `CLAUDE.md` → "ESP32 phone line".
 
-Status: the firmware builds; flashing in progress. The server routes it calls
-(`POST /api/device/start`, `/api/device/stop`) and a server-side hang-up are **not built
-yet**, so calls fail at start until they are.
+Server side: `POST /api/device/start` starts a customer call for the shop and returns the
+channel and token; the server then watches the transcript and stops the agent after a
+goodbye (that hangs up the line). `POST /api/device/stop` ends it when the caller hangs up.
+Server env (Vercel): `DEVICE_SECRET` (required), `DEVICE_SHOP_ID` (default: oldest shop),
+`DEVICE_LANGUAGE` (default `en`).
 
 ### Settings
 
@@ -194,5 +196,5 @@ Smart App Control can block the compiler.
 ## Not built yet
 
 - Auto-simulate (an LLM playing callers) needs an LLM key callable from the server
-- ESP32 phone line: `/api/device/start|stop`, server-side hang-up; on-device Wi-Fi setup
+- ESP32 phone line: caller ID, one shop per device secret, on-device Wi-Fi setup
 - Real sign-in (simulated persona login until production)
