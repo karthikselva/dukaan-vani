@@ -42,6 +42,11 @@ app/admin/{catalog,calls}    super admin: global catalog, call log
 lib/agent.ts                 Agora agent config: STT/TTS per language, prompts, REST tool defs, start/stop, transcript
 lib/tools.ts                 ALL business rules for call tools (customer + shopkeeper), role-gated by call.kind
 lib/hangup.ts                goodbye detection on transcript lines (findHangup, GOODBYE_WORD)
+lib/callwatch.ts             transcript sync + hang-up + end, shared by browser poll and phone watcher
+app/api/device/{start,stop,settings}  ESP32 phone line (Bearer DEVICE_SECRET)
+lib/device-tune.ts           phone-line settings: keys/ranges/defaults (match esp32 src/tune.c)
+lib/device-settings.ts       settings doc in Mongo (device_settings), versioned; app/admin/phone edits it
+esp32/phone-agent            XIAO ESP32-S3 firmware (PlatformIO, ESP-IDF)
 lib/orders.ts                confirm / fulfil / cancel (shared by tools and console)
 lib/phrase.ts, lib/match.ts  secret-phrase matching; fuzzy product matching
 lib/analytics.ts             daily summary, missed items, top/lapsed customers (IST days)
@@ -65,8 +70,9 @@ lib/types.ts                 all document shapes (CallSession, Order, ...)
 4. The **browser** then waits for the agent to stop speaking and calls `/end`, which saves
    the transcript and stops the agent.
 
-=> Hang-up and transcript saving currently depend on a browser polling. A phone call has no
-browser, so the ESP32 path needs a server-side equivalent (see below).
+Phone calls (ESP32) have no browser: `/api/device/start` runs `watchPhoneCall()` in `after()`
+(`maxDuration` 300), which does steps 3–4 on the server and stops the agent to hang up. The
+transcript sync / goodbye / end logic is shared in `lib/callwatch.ts`.
 
 ## Hard-won rules (don't regress these; details in CHANGES.md)
 
@@ -97,12 +103,20 @@ browser, so the ESP32 path needs a server-side equivalent (see below).
 
 ---
 
-## ESP32 phone line (in progress)
+## ESP32 phone line (live; tuning via /admin/phone)
 
-Goal: a real phone call to the shop's number is answered by a **Seeed XIAO ESP32-S3**
-plugged into the shop phone's USB-C port as a USB headset; it bridges the call audio over
-Wi-Fi to the same Agora agent and tools the browser simulation uses. Until the chip is
-plugged in, a **simulated phone call** exercises exactly the device path.
+A real phone call to the shop's number is answered by a **Seeed XIAO ESP32-S3** plugged into
+the shop iPhone's USB-C port as a USB headset (iPhone Auto-Answer); it bridges the call audio
+over Wi-Fi to the same Agora agent and tools the browser simulation uses. Working on
+production since 2026-11-30. Firmware lives in `esp32/phone-agent` (copied from
+`../xiao-ai-phone-agent/firmware/phone-agent`); build/flash commands are in README.
+
+Audio and turn-taking settings are **runtime**, not constants: `/admin/phone` and the chip's
+page (`http://xiao-phone.local`) edit the same versioned settings (Mongo `device_settings` ⇄ chip
+NVS, synced via `/api/device/settings` every 20 s while idle and in every `/start` reply). Call
+language is one of them. At hang-up the chip sends per-call audio stats with `/stop`
+(`call.audio`), listed on `/admin/phone`. Adding a setting = `lib/device-tune.ts` +
+`src/tune.c`/`tune.h` + the chip panel (`src/web_tune_js.h`, generated from a JS snippet) + a flash.
 
 ```
 Caller ⇄ mobile network ⇄ shop phone ══USB-C══ XIAO ESP32-S3 ⇄ Wi-Fi ⇄ Agora channel ⇄ agent
@@ -110,23 +124,20 @@ Caller ⇄ mobile network ⇄ shop phone ══USB-C══ XIAO ESP32-S3 ⇄ Wi-
                                                                  (this app)
 ```
 
-### Source of the firmware
+### Background
 
-- `../xiao-ai-phone-agent/firmware/phone-agent` — **use this one**: the cleaned-up public
-  version (transport abstraction `agent.h` + `transport_agora.c`). Agora IoT SDK already
-  fetched into `components/agora_iot_sdk`, and a successful local build exists in `.pio/`.
-  Its reference server is `../xiao-ai-phone-agent/server/src` (`providers/agora.ts` = the
-  agent settings that are known to work with the chip).
-- `../xiao-firmware-english-safe/ESP32-XIAO/phone-agent` — older hackathon copy (anti-buy
-  app, `app/api/device/start/route.ts` there is the closest prior art: device auth, phone-line
-  → household mapping, tools on phone calls). Its `.env` has real Wi-Fi/secret values: don't print it.
-- Docs worth re-reading: `firmware/phone-agent/README.md`, `ARCHITECTURE.md`,
-  `../xiao-ai-phone-agent/docs/lessons.md`.
+- Reference server for the chip: `../xiao-ai-phone-agent/server/src` (`providers/agora.ts`).
+- `../xiao-firmware-english-safe/ESP32-XIAO/phone-agent`: older hackathon copy. Its `.env`
+  has real Wi-Fi/secret values: don't print it.
+- Docs worth re-reading: `esp32/phone-agent/README.md`, `ARCHITECTURE.md`,
+  `../xiao-ai-phone-agent/docs/lessons.md` (weak Wi-Fi access point → robotic audio).
 
-### The device contract (firmware is fixed; the server must match it)
+### The device contract
 
-The chip only knows `WIFI_SSID`, `WIFI_PASSWORD`, `APP_BASE_URL`, `DEVICE_SECRET`
-(compiled in from `firmware/phone-agent/.env` by `load_env.py` → `src/env_config.h`).
+The chip compiles in `WIFI_SSID`, `WIFI_PASSWORD`, `APP_BASE_URL`, `DEVICE_SECRET` (from the
+repo's `.env.local`, or `esp32/phone-agent/.env`, by `load_env.py` → `src/env_config.h`).
+Everything else comes from the server at runtime. The `/start` reply also carries `tune`
+(settings); `/stop` also sends `stats`, `tune`, `ver`; `/api/device/settings` syncs settings.
 
 `POST {APP_BASE_URL}/api/device/start`, header `Authorization: Bearer <DEVICE_SECRET>`, body `{}`
 → 200 JSON `{ transport: "agora", agent_id, app_id, channel, token, uid: 1000 }`
@@ -154,7 +165,8 @@ Agent settings the chip needs (differ from the browser agent in `startAgent`):
 - agent uid **123456** (firmware plays only that uid; `AGENT_UID` in `transport_agora.c`),
   `remoteUids: ['1000']`.
 - `parameters.output_audio_codec: 'PCMU'` (G.711 µ-law 8 kHz; `'G711U'` is rejected).
-- turn detection `interrupt_duration_ms: 400` (phone line noise/echo; browser uses 160).
+- turn detection `interrupt_duration_ms` 400 by default (phone line noise/echo; browser uses
+  160); from the settings (`interrupt_ms`, `silence_ms`, `speech_threshold`).
 - no RTM; `idleTimeout: 30`; session/token expiry ~15 min (cap on billed time if the chip
   never calls stop).
 
@@ -162,16 +174,16 @@ Firmware behaviour to design around (`main.c`, `transport_agora.c`):
 
 - A call = phone keeps the headset mic open 1.5 s. Then `/start` (once per call).
 - It hangs up on: caller hung up, **30 s nobody speaking**, **5 min** total, `/start`
-  failed, or **agent left** — but after the agent leaves it waits `AGENT_RETURN_MS = 15000`
-  for a replacement agent (anti-buy's language hand-off). Dukaan has no hand-off, so a
-  server-side stop would leave the caller in ~15 s of silence unless that constant is lowered.
+  failed, or **agent left** (after `AGENT_RETURN_MS` = 1.5 s; was 15 s for anti-buy's
+  language hand-off, which Dukaan doesn't have).
 - No caller ID, no RTM/data channel, no transcript on the device. The only signal the server
   can send mid-call is **stopping the agent**.
 
 ### Flashing checklist (Windows)
 
-1. `firmware/phone-agent/.env` (git-ignored): `WIFI_SSID` / `WIFI_PASSWORD` (**2.4 GHz
-   only**), `APP_BASE_URL`, `DEVICE_SECRET`.
+1. Keys in the repo's `.env.local` (or `esp32/phone-agent/.env`): `WIFI_SSID` / `WIFI_PASSWORD`
+   (**2.4 GHz only**), `APP_BASE_URL` (`https://dukaan-vani.vercel.app`), `DEVICE_SECRET` (must
+   equal Vercel's).
    - `APP_BASE_URL` is compiled in, so it must be **stable**: a cloudflared quick-tunnel URL
      changes every run (= reflash). Use the deployed URL, a named tunnel, or for dev on the
      same Wi-Fi `http://<laptop LAN IP>:3000` (allow port 3000 in Windows Firewall).
@@ -179,12 +191,14 @@ Firmware behaviour to design around (`main.c`, `transport_agora.c`):
    - Generate the secret: `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"`.
 2. `./fetch-agora-sdk.sh` if `components/agora_iot_sdk/libs` is missing.
 3. Hold **B** while plugging the XIAO in, then `pio run -t upload --upload-port COMx`.
-   PlatformIO packages are under `~/.platformio` (ESP-IDF, esptool present); `pio` is not on
-   PATH — use the VS Code PlatformIO terminal. Windows Smart App Control can block the
-   compiler (fallback: CI build). Unplug/replug after flashing: the port becomes a headset.
+   `pio` is not on PATH: `/c/Users/karth/AppData/Roaming/Python/Python314/Scripts/pio.exe`.
+   The XIAO in flash mode is `VID:PID 303A:1001` (was COM7). A clean build takes ~7–15 min;
+   incremental builds and a flash ~2 min. Unplug/replug after flashing: the port becomes a headset.
 4. Phone: iPhone (USB-C) Settings → Accessibility → Touch → Call Audio Routing →
    **Auto-Answer Calls**. Android must route *calls* to USB audio (Samsung A14 does not).
    Long-term use needs a charge-through USB-C adapter.
-5. Watch: `http://xiao-phone.local`, or the XIAO's AP `xiao-phone-test` / `agora1234` →
-   `http://192.168.4.1` (RSSI, call/agent state, levels, log). Healthy log:
-   `call mic stream OPEN → agent <id> on channel … → joined channel → agent joined the call`.
+5. Watch: `http://xiao-phone.local` (also reachable from the laptop on the same Wi-Fi;
+   `GET /status?after=0` = JSON incl. log, `GET /tune` = settings), or the XIAO's AP
+   `xiao-phone-test` / `agora1234` → `http://192.168.4.1`. Healthy log:
+   `call mic stream OPEN → agent <id> on channel … → joined channel → agent joined the call`;
+   in a call `stats …: agent ~8000/s … dry 0`; `peak caller` ≥ 32000 = clipping (lower caller volume).
