@@ -12,22 +12,27 @@ pnpm install
 pnpm dev            # http://localhost:3000
 ```
 
-No credentials needed to start. Without `MONGODB_URI` (or if Mongo is
-unreachable within 5 s) the app uses SQLite at `.data/dukaanvani.sqlite` via
-Node's built-in `node:sqlite` (Node ≥ 22.13). Any empty database is filled
-from `seed/*.json`. The header badge shows which database is in use.
+MongoDB is required. Set `MONGODB_URI` before starting; any of these work:
 
-To use the shared services, copy `env.example` to `.env.local` and fill it in.
+- a local `mongod`: `MONGODB_URI=mongodb://localhost:27017`
+- Docker: `docker run -d --name dukaan-mongo -p 27017:27017 mongo:8`, then the same URI
+- MongoDB Atlas: the `mongodb+srv://…` connection string
+
+If `MONGODB_URI` is missing, or the server can't be reached within 5 s, requests
+fail with a clear `[db]` error (there is no fallback database). An empty database
+is filled from `seed/*.json`; the server log shows `[db] Using MongoDB database "…"`.
+
+Copy `env.example` to `.env.local` and fill it in.
 
 | Variable | Needed for |
 | --- | --- |
-| `MONGODB_URI`, `MONGODB_DB` (default `dukaanvani`) | MongoDB instead of SQLite |
+| `MONGODB_URI` (required), `MONGODB_DB` (default `dukaanvani`) | Database |
 | `NEXT_PUBLIC_AGORA_APP_ID`, `NEXT_AGORA_APP_CERTIFICATE` | Voice calls |
 | `PUBLIC_BASE_URL` | Voice calls: a public https URL for this app, because Agora's cloud calls our tool routes. Locally: `npx cloudflared tunnel --url http://localhost:3000` |
 | `SESSION_SECRET` | Required in production; a dev default is used otherwise |
 | `NEXT_SARVAM_API_KEY` | Voice calls in Kannada, Tamil, Telugu, Marathi, Bengali |
 
-Reset local data: stop the server and delete `.data/`.
+Reset local data: drop the database, e.g. `mongosh dukaanvani --eval 'db.dropDatabase()'`.
 
 ## Personas (simulated login)
 
@@ -124,7 +129,7 @@ lib/phrase.ts   secret-phrase normalising and matching
 lib/analytics.ts  day summary, missed items, top/lapsed customers (IST days)
 lib/agent.ts    Agora agent config, prompts, tool definitions
 lib/match.ts    fuzzy product matching (aliases, typos, pack sizes)
-lib/store/      Store interface + MongoDB and SQLite backends
+lib/store/      Store interface + MongoDB backend
 seed/*.json     seed data (source of truth; edit directly)
 ```
 

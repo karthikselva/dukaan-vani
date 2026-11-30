@@ -1,6 +1,5 @@
 .env*
 !env.example
-.data
 *.log
 .next
 node_modules

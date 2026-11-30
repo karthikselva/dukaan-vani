@@ -3,7 +3,7 @@ import type { Filter, Sort, Update } from './query';
 
 export type { Filter, Sort, Update };
 
-/** What the app needs from a collection; implemented for MongoDB and SQLite. */
+/** What the app needs from a collection; implemented on MongoDB in ./mongo. */
 export interface Coll<T extends Doc> {
   findOne(filter: Filter<T>): Promise<T | null>;
   find(filter: Filter<T>, opts?: { sort?: Sort<T>; limit?: number }): Promise<T[]>;
@@ -18,7 +18,6 @@ export interface Coll<T extends Doc> {
 }
 
 export interface Store {
-  kind: 'mongodb' | 'sqlite';
   /** Human-readable location, for the status banner. */
   where: string;
   coll<T extends Doc>(name: string): Coll<T>;
@@ -33,7 +32,7 @@ export class DuplicateKeyError extends Error {
   }
 }
 
-/** Unique keys, enforced by both backends. */
+/** Unique keys, enforced with unique indexes. */
 export const UNIQUE: Record<string, string[][]> = {
   users: [['email']],
   shop_members: [['shopId', 'email']],

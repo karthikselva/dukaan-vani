@@ -1,8 +1,6 @@
 import 'server-only';
 import { randomBytes } from 'crypto';
-import { join } from 'path';
 import { openMongo } from './store/mongo';
-import { openSqlite } from './store/sqlite';
 import { DuplicateKeyError, type Store } from './store/store';
 import type { CallSession, Customer, DemandMiss, Doc, Listing, Order, Product, Shop, ShopMember, User } from './types';
 import products from '@/seed/products.json';
@@ -15,9 +13,9 @@ import seedOrders from '@/seed/orders.json';
 import misses from '@/seed/demand_misses.json';
 
 /**
- * Backend choice, once per server process:
- *   MONGODB_URI set and reachable -> MongoDB (database MONGODB_DB, default "dukaanvani")
- *   otherwise                     -> SQLite at .data/dukaanvani.sqlite (or SQLITE_PATH)
+ * MongoDB is the only backend: MONGODB_URI is required, database MONGODB_DB
+ * (default "dukaanvani"). Connected once per server process; if the URI is
+ * missing or unreachable, store() rejects and the next request retries.
  * Seed data in seed/*.json is applied as numbered versions (see migrate), so
  * an existing database only receives what was added since it was seeded.
  */
@@ -38,15 +36,13 @@ export const SEED = { users, shops, shop_members: members, products, listings, c
 
 async function open(): Promise<Store> {
   const uri = process.env.MONGODB_URI;
-  let store: Store | null = null;
-  if (uri) {
-    try {
-      store = await openMongo(uri, process.env.MONGODB_DB || 'dukaanvani');
-    } catch (e) {
-      console.warn(`[db] MongoDB unreachable (${e instanceof Error ? e.message : e}); falling back to SQLite.`);
-    }
+  if (!uri) throw new Error('[db] MONGODB_URI is not set. Point it at a MongoDB server, e.g. mongodb://localhost:27017');
+  let store: Store;
+  try {
+    store = await openMongo(uri, process.env.MONGODB_DB || 'dukaanvani');
+  } catch (e) {
+    throw new Error(`[db] MongoDB unreachable: ${e instanceof Error ? e.message : e}`, { cause: e });
   }
-  store ??= openSqlite(process.env.SQLITE_PATH || join(process.cwd(), '.data', 'dukaanvani.sqlite'));
   await migrate(store);
   console.log(`[db] Using ${store.where}`);
   return store;
