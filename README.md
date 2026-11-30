@@ -135,8 +135,64 @@ seed/*.json     seed data (source of truth; edit directly)
 
 `pnpm test` runs the unit tests and `pnpm typecheck` runs the type check.
 
+## ESP32 phone line (in progress)
+
+A Seeed XIAO ESP32-S3 plugged into the shop phone's USB-C port acts as a USB headset and
+bridges real phone calls to the same Agora agent and tools. Firmware: `esp32/phone-agent`
+(ESP-IDF via PlatformIO). Details and limits: `CLAUDE.md` → "ESP32 phone line".
+
+Status: the firmware builds; flashing in progress. The server routes it calls
+(`POST /api/device/start`, `/api/device/stop`) and a server-side hang-up are **not built
+yet**, so calls fail at start until they are.
+
+### Settings
+
+The build reads four keys from the repo's `.env.local` (an optional
+`esp32/phone-agent/.env` overrides them; see `.env.example` there):
+
+| Key | Value |
+| --- | --- |
+| `WIFI_SSID`, `WIFI_PASSWORD` | Wi-Fi the chip joins (2.4 GHz only) |
+| `APP_BASE_URL` | `https://dukaan-vani.vercel.app` (no trailing slash; compiled in, so it must be stable) |
+| `DEVICE_SECRET` | 16–88 chars, must equal `DEVICE_SECRET` on Vercel |
+
+Generate a secret: `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"`.
+On a second machine, copy the same `DEVICE_SECRET` (don't generate a new one).
+
+### Build and flash (Windows, Git Bash)
+
+```bash
+# PlatformIO CLI (or use the VS Code PlatformIO extension's terminal)
+pip install platformio            # pio.exe lands in %APPDATA%\Python\Python3xx\Scripts
+cd esp32/phone-agent
+
+sh fetch-agora-sdk.sh             # once: downloads the Agora IoT SDK into components/agora_iot_sdk
+
+pio run                           # build only (first build compiles all of ESP-IDF: 10-30 min)
+
+pio device list                   # find the port: VID:PID 303A:1001 is the XIAO
+# hold B (BOOT) while plugging the XIAO in, release, then:
+pio run -t upload --upload-port COM7
+
+pio device monitor -b 115200      # serial log (optional)
+```
+
+If `pio` is not on PATH, call it by full path, e.g.
+`/c/Users/<you>/AppData/Roaming/Python/Python314/Scripts/pio.exe`, or `python -m platformio`.
+After flashing, unplug and replug without B: the chip now appears as a USB headset.
+
+Build tips: later builds are incremental (seconds). Excluding `~/.platformio` and the repo
+folder from Windows Defender real-time scanning speeds up the first build a lot. Windows
+Smart App Control can block the compiler.
+
+### On the phone
+
+- iPhone (USB-C): Settings → Accessibility → Touch → Call Audio Routing → **Auto-Answer Calls**.
+- Watch the chip at `http://xiao-phone.local`, or join its Wi-Fi `xiao-phone-test`
+  (password `agora1234`) and open `http://192.168.4.1` (call state, agent state, log).
+
 ## Not built yet
 
 - Auto-simulate (an LLM playing callers) needs an LLM key callable from the server
-- Real phone via the ESP32 XIAO bridge; on-device Wi-Fi setup
+- ESP32 phone line: `/api/device/start|stop`, server-side hang-up; on-device Wi-Fi setup
 - Real sign-in (simulated persona login until production)

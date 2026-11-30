@@ -1,0 +1,12 @@
+.env
+src/env_config.h
+.pio/
+managed_components/
+dependencies.lock
+sdkconfig.xiao
+sdkconfig.old
+components/agora_iot_sdk/include/
+components/agora_iot_sdk/libs/
+
+# Local copies of flashed builds (contain .env values compiled in)
+firmware-backup/
